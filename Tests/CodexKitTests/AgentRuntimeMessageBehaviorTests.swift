@@ -42,6 +42,20 @@ extension AgentRuntimeTests {
             contextSchemaName: "PlannerContext"
         )
 
+        let compiled = Request(text: "Find Mr Wong's",
+            preparedContext: .object(["objective": .string("Lookup a venue.")]),
+            options: LookupOptions(mode: .research, requirements: [.address, .image]),
+            contextSchemaName: "PlannerContext")
+        XCTAssertEqual(request, compiled)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(try encoder.encode(request), try encoder.encode(compiled))
+        for payload in [nil, JSONValue.null] {
+            let prepared = Request(text: "empty", preparedContext: payload, options: Optional<LookupOptions>.none)
+            XCTAssertEqual(prepared.context?.payload, payload)
+            XCTAssertEqual(try JSONDecoder().decode(Request.self, from: encoder.encode(prepared)), prepared)
+        }
+
         XCTAssertEqual(request.context?.schemaName, "PlannerContext")
         XCTAssertEqual(
             request.context?.payload,

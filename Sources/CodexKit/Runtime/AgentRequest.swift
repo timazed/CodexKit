@@ -75,26 +75,33 @@ public struct Request: Codable, Hashable, Sendable {
         encoder: JSONEncoder = JSONEncoder()
     ) throws {
         self.init(
-            text: text,
-            images: images,
-            executionMode: executionMode,
-            personaOverride: personaOverride,
-            skillSelection: skillSelection,
-            memorySelection: memorySelection
+            text: text, images: images, preparedContext: try context.map { try JSONValue.encoding($0, encoder: encoder) },
+            options: options, contextSchemaName: contextSchemaName, optionsSchemaName: optionsSchemaName,
+            executionMode: executionMode, personaOverride: personaOverride,
+            skillSelection: skillSelection, memorySelection: memorySelection
         )
-        self.context = try context.map {
-                CompiledRequestContext(
-                    schemaName: contextSchemaName,
-                    payload: try JSONValue.encoding($0, encoder: encoder)
-                )
-            }
-        self.options = options.map { options in
-            CompiledRequestOptions(
-                schemaName: optionsSchemaName ?? Options.schemaName,
-                mode: options.mode.naturalLanguage,
-                requirements: options.requirements.map(\.naturalLanguage)
-            )
-        }
+    }
+
+    /// Accepts the completed JSON context of a request. A nil value omits context,
+    /// while JSONValue.null supplies an explicit JSON null.
+    public init<Options: RequestOptionsRepresentable>(
+        text: String,
+        images: [AgentImageAttachment] = [],
+        preparedContext: JSONValue?,
+        options: Options?,
+        contextSchemaName: String? = nil,
+        optionsSchemaName: String? = nil,
+        executionMode: RequestExecutionMode = .threaded,
+        personaOverride: AgentPersonaStack? = nil,
+        skillSelection: AgentSkillSelection = .none,
+        memorySelection: MemorySelection? = nil
+    ) {
+        self.init(
+            text: text, images: images, options: options, optionsSchemaName: optionsSchemaName,
+            executionMode: executionMode, personaOverride: personaOverride,
+            skillSelection: skillSelection, memorySelection: memorySelection
+        )
+        context = preparedContext.map { CompiledRequestContext(schemaName: contextSchemaName, payload: $0) }
     }
 
     public init<Context: Encodable & Sendable>(
