@@ -97,10 +97,11 @@ public struct Request: Codable, Hashable, Sendable {
         memorySelection: MemorySelection? = nil
     ) {
         self.init(
-            text: text, images: images, options: options, optionsSchemaName: optionsSchemaName,
+            text: text, images: images,
             executionMode: executionMode, personaOverride: personaOverride,
             skillSelection: skillSelection, memorySelection: memorySelection
         )
+        compileOptions(options, schemaName: optionsSchemaName)
         context = preparedContext.map { CompiledRequestContext(schemaName: contextSchemaName, payload: $0) }
     }
 
@@ -150,9 +151,15 @@ public struct Request: Codable, Hashable, Sendable {
             skillSelection: skillSelection,
             memorySelection: memorySelection
         )
+        compileOptions(options, schemaName: optionsSchemaName)
+    }
+
+    private mutating func compileOptions<Options: RequestOptionsRepresentable>(
+        _ options: Options?, schemaName: String?
+    ) {
         self.options = options.map { options in
             CompiledRequestOptions(
-                schemaName: optionsSchemaName ?? Options.schemaName,
+                schemaName: schemaName ?? Options.schemaName,
                 mode: options.mode.naturalLanguage,
                 requirements: options.requirements.map(\.naturalLanguage)
             )
