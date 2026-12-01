@@ -6,6 +6,8 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
     func testFailedAndRecognizedErrorEventsFinishHeldOpenConnection() async throws {
         for envelope in ["response.failed", "error"] {
             for code in ["bio_policy", "cyber_policy", "invalid_prompt", "misalignment_policy_violation",
+                         "model_not_found", "flex_unavailable", "audio_too_large", "audio_too_short", "invalid_audio",
+                         "invalid_audio_data", "invalid_audio_format", "missing_audio_sample_rate",
                          "usage_not_included", "insufficient_quota", "credit_balance_exhausted",
                          "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
                          "organization_spend_limit_exceeded", "policy_capacity_unavailable", "server_is_overloaded"] {
@@ -93,6 +95,26 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
                 if failure.http?.isQuotaExceeded == true { XCTAssertEqual(failure.knownCode, .quotaExceeded) }
                 else { XCTAssertTrue(failure.http?.isTerminalProviderDenial == true) }
             }
+        }
+    }
+
+    func testUpstreamInputAndModelRejectionsCannotBeReplayedAndContextErrorsRequireCompaction() {
+        let client = CodexResponsesEventStreamClient(urlSession: makeTestURLSession(), decoder: JSONDecoder(), logger: AgentLogger())
+        let policy = RequestRetryPolicy(retryableHTTPStatusCodes: [200, 400, 403, 404, 429, 503])
+        let cases = [("model_not_found", [200, 400, 403, 404]), ("flex_unavailable", [200, 429]),
+                     ("audio_too_large", [200, 400]), ("audio_too_short", [200, 400]), ("invalid_audio", [200, 400]),
+                     ("invalid_audio_data", [200, 400]), ("invalid_audio_format", [200, 400]), ("missing_audio_sample_rate", [200, 400]),
+                     ("context_length_exceeded", [200, 400])]
+        for (code, statuses) in cases {
+            for status in statuses {
+                let failure = AgentHTTPFailure(statusCode: status, providerCode: code, retryAfter: 0)
+                let error = AgentRuntimeError(code: .responsesStreamFailed, message: "Rejected", http: failure)
+                XCTAssertFalse(client.shouldRetry(error, policy: policy), "\(code), \(status)")
+                if code != "context_length_exceeded" { XCTAssertTrue(failure.isTerminalProviderDenial) }
+            }
+            let unrelated = AgentRuntimeError(code: .responsesStreamFailed, message: "Proxy error",
+                http: .init(statusCode: 503, providerCode: code))
+            XCTAssertTrue(client.shouldRetry(unrelated, policy: policy))
         }
     }
 

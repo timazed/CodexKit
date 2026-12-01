@@ -309,6 +309,8 @@ struct CodexResponsesEventStreamClient: Sendable {
         policy: RequestRetryPolicy
     ) -> Bool {
         if let runtimeError = error as? AgentRuntimeError {
+            if let failure = runtimeError.http, failure.providerCode == "context_length_exceeded",
+               let status = HTTPStatusCode(rawValue: failure.statusCode), status == .ok || status == .badRequest { return false }
             if runtimeError.http?.isSessionBudgetExceeded == true || runtimeError.http?.isTerminalProviderDenial == true { return false }
             if let failure = runtimeError.http,
                failure.isPolicyCapacityUnavailable || failure.providerCode == "server_is_overloaded" {
