@@ -246,7 +246,21 @@ struct StreamErrorPayload: Decodable {
     let type: String?
     let headers: JSONValue?
 
-    var retryAfter: TimeInterval? {
+    private enum CodingKeys: String, CodingKey { case message, code, type, headers }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        // Upstream classifies terminal codes before decoding optional error fields.
+        // Malformed diagnostics must not turn a terminal denial into a retryable decode error.
+        message = try? values.decode(String.self, forKey: .message)
+        code = try? values.decode(String.self, forKey: .code)
+        type = try? values.decode(String.self, forKey: .type)
+        headers = try? values.decode(JSONValue.self, forKey: .headers)
+    }
+
+    var retryAfter: TimeInterval? { Self.retryAfter(headers) }
+
+    static func retryAfter(_ headers: JSONValue?) -> TimeInterval? {
         guard case .object(let values) = headers,
               let entry = values.first(where: { $0.key.lowercased() == "retry-after" }),
               case .string(let value) = entry.value else { return nil }

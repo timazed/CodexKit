@@ -399,7 +399,9 @@ extension AgentRuntime {
             } catch {
                 try preserveCompactionCancellation(error)
                 if strategy == .remoteOnly || encounteredUnauthorized ||
-                    (error as? AgentRuntimeError)?.http?.isTerminalProviderDenial == true { throw error }
+                    (error as? AgentRuntimeError)?.http?.isTerminalProviderDenial == true ||
+                    (error as? AgentRuntimeError)?.http?.isQuotaExceeded == true ||
+                    (error as? AgentRuntimeError)?.http?.isSessionBudgetExceeded == true { throw error }
             }
         }
         return (localCompactionResult(for: thread.id, from: effectiveHistory), false)

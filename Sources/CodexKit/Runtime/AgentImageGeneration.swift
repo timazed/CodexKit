@@ -233,7 +233,7 @@ public actor AgentImageGenerationClient {
         let streamClient = CodexResponsesEventStreamClient(
             urlSession: urlSession, decoder: decoder, logger: AgentLogger(), maximumBufferedEvents: 1,
             responseBudget: CodexResponseBudget(maximumBytes: AgentImageGenerationResponse.maximumStreamBytes),
-            httpErrorPrefix: "image_generation"
+            httpErrorPrefix: "image_generation", errorEventPolicy: .allImageErrors
         )
         var observation = ResponsesAttemptObservation()
         var http: AgentHTTPFailure?
