@@ -123,6 +123,10 @@ struct CodexResponsesEventPayload: Decodable {
     private static func streamErrorMessage(_ error: StreamErrorPayload) -> String {
         if let message = error.message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
         switch error.code {
+        case "audio_too_large", "audio_too_short", "invalid_audio", "invalid_audio_data", "invalid_audio_format", "missing_audio_sample_rate":
+            return "Invalid audio input."
+        case "model_not_found": return "model_not_found"
+        case "flex_unavailable": return "Flex capacity unavailable."
         case "bio_policy": return "This content was flagged for possible biological risk."
         case "cyber_policy": return "This request has been flagged for possible cybersecurity risk."
         case "invalid_prompt": return error.message ?? "Invalid request."

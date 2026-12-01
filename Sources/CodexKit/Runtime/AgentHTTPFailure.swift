@@ -18,18 +18,31 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
 
         // Provider failures in an established SSE stream carry HTTP 200.
         switch denial {
-        case .contentPolicyViolation, .invalidAccessProgram, .unsupportedAccessProgram:
+        case .contentPolicyViolation, .invalidAccessProgram, .unsupportedAccessProgram,
+             .audioTooLarge, .audioTooShort, .invalidAudio, .invalidAudioData, .invalidAudioFormat, .missingAudioSampleRate:
             return status == .ok || status == .badRequest
         case .inferenceHookDenied, .accessProgramNotEnabled:
             return status == .ok || status == .forbidden
         case .bioPolicy, .cyberPolicy, .invalidPrompt, .usageNotIncluded, .misalignmentPolicyViolation:
             return status == .ok
+        case .modelNotFound:
+            return status == .ok || status == .badRequest || status == .forbidden || status == .notFound
+        case .flexUnavailable:
+            return status == .ok || status == .tooManyRequests
         case .invalidWorkspaceSelected, .workspaceAccessDenied:
             return status == .forbidden
         }
     }
 
     private enum ProviderDenialCode: String {
+        case modelNotFound = "model_not_found"
+        case flexUnavailable = "flex_unavailable"
+        case audioTooLarge = "audio_too_large"
+        case audioTooShort = "audio_too_short"
+        case invalidAudio = "invalid_audio"
+        case invalidAudioData = "invalid_audio_data"
+        case invalidAudioFormat = "invalid_audio_format"
+        case missingAudioSampleRate = "missing_audio_sample_rate"
         case bioPolicy = "bio_policy"
         case cyberPolicy = "cyber_policy"
         case invalidPrompt = "invalid_prompt"
