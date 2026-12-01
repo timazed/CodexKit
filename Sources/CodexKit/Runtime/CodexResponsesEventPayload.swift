@@ -92,10 +92,10 @@ struct CodexResponsesEventPayload: Decodable {
         case .error:
             let payload = try ErrorPayload(from: decoder)
             let error = try payload.error ?? StreamErrorPayload(from: decoder)
-            return .failed(.init(code: .responsesStreamFailed,
-                message: streamErrorMessage(error),
-                http: .init(statusCode: 200, providerCode: error.code, providerType: error.type,
-                    retryAfter: error.retryAfter ?? StreamErrorPayload.retryAfter(payload.headers))), responseID: nil)
+            let http = AgentHTTPFailure(statusCode: 200, providerCode: error.code, providerType: error.type,
+                retryAfter: error.retryAfter ?? StreamErrorPayload.retryAfter(payload.headers))
+            return .failed(.init(code: http.isQuotaExceeded ? .quotaExceeded : .responsesStreamFailed,
+                message: streamErrorMessage(error), http: http), responseID: nil)
         case nil:
             return .other
         }
@@ -105,10 +105,11 @@ struct CodexResponsesEventPayload: Decodable {
         let message = incomplete
             ? "The ChatGPT responses stream completed early: \(response?.incompleteDetails?.reason ?? "unknown")."
             : "The ChatGPT responses stream failed."
-        return .failed(.init(code: incomplete ? .responsesStreamIncomplete : .responsesStreamFailed,
-            message: response?.error.map(streamErrorMessage) ?? message,
-            http: .init(statusCode: 200, providerCode: response?.error?.code, providerType: response?.error?.type,
-                retryAfter: response?.error?.retryAfter)),
+        let http = AgentHTTPFailure(statusCode: 200, providerCode: response?.error?.code, providerType: response?.error?.type,
+            retryAfter: response?.error?.retryAfter)
+        let code: AgentRuntimeErrorCode = http.isQuotaExceeded ? .quotaExceeded
+            : (incomplete ? .responsesStreamIncomplete : .responsesStreamFailed)
+        return .failed(.init(code: code, message: response?.error.map(streamErrorMessage) ?? message, http: http),
             responseID: response?.id)
     }
 

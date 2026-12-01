@@ -79,6 +79,23 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
         }
     }
 
+    func testTerminalCodesSurviveMalformedOptionalDiagnosticsAndShareQuotaClassification() throws {
+        for envelope in ["error", "response.failed"] {
+            for code in ["bio_policy", "cyber_policy", "invalid_prompt", "insufficient_quota", "credit_balance_exhausted",
+                         "api_key_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_spend_limit_exceeded"] {
+                let error: [String: Any] = ["code": code, "type": false, "message": 123, "headers": ["Retry-After": "0"]]
+                let value: [String: Any] = envelope == "error" ? ["type": envelope, "error": error]
+                    : ["type": envelope, "response": ["error": error]]
+                guard case let .failed(failure, _) = try decode(value).kind else { return XCTFail("Expected terminal classification") }
+                XCTAssertEqual(failure.http?.providerCode, code)
+                XCTAssertNil(failure.http?.providerType)
+                XCTAssertFalse(failure.message.isEmpty)
+                if failure.http?.isQuotaExceeded == true { XCTAssertEqual(failure.knownCode, .quotaExceeded) }
+                else { XCTAssertTrue(failure.http?.isTerminalProviderDenial == true) }
+            }
+        }
+    }
+
     func testTerminalCompactionFailureCannotCommitALocalFallback() async throws {
         for code in ["api_key_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_spend_limit_exceeded",
                      "insufficient_quota", "credit_balance_exhausted", "budget_reached", "bio_policy", "cyber_policy"] {
