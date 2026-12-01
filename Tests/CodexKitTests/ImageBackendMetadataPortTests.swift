@@ -2,6 +2,8 @@
 import XCTest
 
 final class ImageBackendMetadataPortTests: XCTestCase {
+    override func setUp() async throws { await TestURLProtocol.reset() }
+    override func tearDown() async throws { await TestURLProtocol.reset() }
     func testPerImageMetadataPreservesNestedValuesAndDoesNotReachRequests() async throws {
         let values = [#"{"entries":[{"name":"first","value":1.5}]}"#,
                       #"{"futureKey":{"zero":0,"disabled":false,"nestedKeys":[null,"x"]}}"#]
@@ -11,9 +13,7 @@ final class ImageBackendMetadataPortTests: XCTestCase {
             XCTAssertEqual(image.image.generationMetadata?.backendMetadata, expected)
             XCTAssertEqual(try JSONDecoder().decode(AgentGeneratedImage.self, from: JSONEncoder().encode(image)), image)
         }
-        await TestURLProtocol.reset()
-        defer { Task { await TestURLProtocol.reset() } }
-        await TestURLProtocol.enqueue(.init(body: try codexImageJSON(), inspect: { request in
+        await TestURLProtocol.enqueue(.init(headers: ["Content-Type": "application/json"], body: try codexImageJSON(), inspect: { request in
             let body = try XCTUnwrap(requestBodyData(for: request))
             let text = String(decoding: body, as: UTF8.self)
             XCTAssertFalse(text.contains("backendMetadata"))
