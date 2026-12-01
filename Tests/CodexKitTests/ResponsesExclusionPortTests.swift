@@ -41,7 +41,7 @@ final class ResponsesExclusionPortTests: XCTestCase {
     private func makeRequest(headers: [String: String] = [:], compact: Bool = false) throws -> URLRequest {
         let factory = CodexResponsesRequestFactory(configuration: .init(extraHeaders: headers, enableImageGeneration: true),
             encoder: JSONEncoder())
-        return try factory.buildURLRequest(threadConfiguration: .init(), instructions: "", responseContract: nil,
+        return try factory.buildURLRequest(threadConfiguration: .init(model: .gpt62Sol), instructions: "", responseContract: nil,
             threadID: "thread", items: [.raw(.object(["type": .string("reasoning"), "encrypted_content": .string("opaque")]))],
             tools: [], session: demoSession(), isCompaction: compact)
     }
