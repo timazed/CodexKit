@@ -153,6 +153,14 @@ public protocol AgentBackendProviderContextCompacting: AgentBackendContextCompac
     ) async throws -> AgentCompactionResult
 }
 
+/// Opt-in for backends that preserve the active sampling format during compaction.
+/// Existing compaction backends remain source compatible.
+public protocol AgentBackendStructuredContextCompacting: AgentBackendProviderContextCompacting {
+    func compactContext(thread: AgentThread, effectiveHistory: [AgentMessage],
+        providerContext: AgentProviderContext?, instructions: String, tools: [ToolDefinition],
+        session: ChatGPTSession, responseFormat: AgentStructuredOutputFormat?) async throws -> AgentCompactionResult
+}
+
 public struct ThreadContextStateQuery: AgentQuerySpec {
     public typealias Result = [AgentThreadContextState]
 
