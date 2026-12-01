@@ -5,6 +5,7 @@ enum CodexImageResponse {
         struct Image: Decodable {
             let b64_json: String
             let generation_id: String?
+            let image_metadata: String?
         }
         let created: Double?
         let data: [Image]?
@@ -17,7 +18,7 @@ enum CodexImageResponse {
 
     static func decode(_ body: Data, response: HTTPURLResponse, clientID: String,
                        action: AgentImageGenerationAction) throws -> [AgentGeneratedImage] {
-        let value = try JSONDecoder().decode(Response.self, from: body)
+        let value = try JSONDecoder().decode(Response.self, from: CodexImageMetadataDecoding.isolate(body))
         if let error = value.error, error != .null { throw providerFailure(body: body, response: response) }
         guard let created = value.created, created.isFinite, created >= 0,
               value.status == nil || value.status == "completed" else {
@@ -40,10 +41,11 @@ enum CodexImageResponse {
                     message: "The image service did not return a complete PNG image.")
             }
             let id = UUID().uuidString
-            let metadata = AgentImageGenerationMetadata(id: id, status: "completed", action: action.rawValue,
+            var metadata = AgentImageGenerationMetadata(id: id, status: "completed", action: action.rawValue,
                 background: value.background.flatMap { ["transparent", "opaque", "auto"].contains($0) ? $0 : nil },
                 outputFormat: "png", quality: value.quality.flatMap { AgentImageGenerationQuality(rawValue: $0)?.rawValue },
                 size: value.size.map { String($0.prefix(64)) })
+            metadata.backendMetadata = CodexImageMetadataDecoding.object(item.image_metadata)
             return AgentGeneratedImage(id: id, image: .init(id: id, mimeType: .png, data: data, generationMetadata: metadata),
                 createdAt: Date(timeIntervalSince1970: created),
                 diagnostics: diagnostics(response: response, clientID: clientID, generationID: item.generation_id))
