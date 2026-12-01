@@ -49,6 +49,7 @@ extension AgentRuntime {
                 resolvedTurnSkills: resolvedTurnSkills,
                 tools: tools,
                 session: session,
+                responseFormat: responseContract?.textFormat,
                 error: error
             )
             guard compacted else {
