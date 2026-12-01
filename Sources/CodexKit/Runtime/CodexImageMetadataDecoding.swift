@@ -9,6 +9,10 @@ enum CodexImageMetadataDecoding {
     static let maximumDepth = 24
 
     static func isolate(_ data: Data) throws -> Data {
+        // Most images have no metadata. Avoid copying/scanning their base64 strings.
+        // A JSON key can spell these ASCII letters with Unicode escapes too.
+        if data.range(of: Data("\"image_metadata\"".utf8)) == nil,
+           data.range(of: Data("\\u".utf8)) == nil { return data }
         let bytes = Array(data)
         var output = Data()
         var copied = 0
@@ -35,6 +39,7 @@ enum CodexImageMetadataDecoding {
             }
             copied = index
         }
+        guard copied != 0 else { return data }
         output.append(contentsOf: bytes[copied...])
         return output
     }
