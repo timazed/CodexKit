@@ -84,7 +84,9 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
                      "insufficient_quota", "credit_balance_exhausted", "budget_reached", "bio_policy", "cyber_policy"] {
             await TestURLProtocol.reset()
             let store = InMemoryRuntimeStateStore()
-            try await store.saveState(.init(threads: [.init(id: "thread", authenticationBinding: demoSession().binding)],
+            var thread = AgentThread(id: "thread")
+            thread.authenticationBinding = demoSession().binding
+            try await store.saveState(.init(threads: [thread],
                 messagesByThread: ["thread": [.init(threadID: "thread", role: .user, text: "Preserve this history")]]))
             let runtime = try makeHistoryRuntime(backend: CodexResponsesBackend(urlSession: makeTestURLSession()),
                 approvalPresenter: AutoApprovalPresenter(), stateStore: store,
