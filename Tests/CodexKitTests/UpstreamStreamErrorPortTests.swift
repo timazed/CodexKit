@@ -79,6 +79,31 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
         }
     }
 
+    func testTerminalCompactionFailureCannotCommitALocalFallback() async throws {
+        for code in ["api_key_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_spend_limit_exceeded",
+                     "insufficient_quota", "credit_balance_exhausted", "budget_reached", "bio_policy", "cyber_policy"] {
+            await TestURLProtocol.reset()
+            let store = InMemoryRuntimeStateStore()
+            try await store.saveState(.init(threads: [.init(id: "thread", authenticationBinding: demoSession().binding)],
+                messagesByThread: ["thread": [.init(threadID: "thread", role: .user, text: "Preserve this history")]]))
+            let runtime = try makeHistoryRuntime(backend: CodexResponsesBackend(urlSession: makeTestURLSession()),
+                approvalPresenter: AutoApprovalPresenter(), stateStore: store,
+                contextCompaction: .init(isEnabled: true, strategy: .preferRemoteThenLocal))
+            _ = try await runtime.restore()
+            _ = try await runtime.useSession(demoSession())
+            let body = try JSONSerialization.data(withJSONObject: ["type": "response.failed", "response": ["error": ["code": code]]])
+            await TestURLProtocol.enqueue(.init(body: Data("data: ".utf8) + body + Data("\n\n".utf8)))
+            do {
+                _ = try await runtime.compactThreadContext(id: "thread")
+                XCTFail("Terminal failure must not become local compaction: \(code)")
+            } catch let error as AgentRuntimeError { XCTAssertEqual(error.http?.providerCode, code) }
+            let saved = try await store.loadState()
+            XCTAssertEqual(saved.messagesByThread["thread"]?.first?.text, "Preserve this history")
+            XCTAssertFalse(saved.historyByThread["thread", default: []].contains { $0.item.isCompactionMarker })
+        }
+        await TestURLProtocol.reset()
+    }
+
     private func decode(_ value: [String: Any]) throws -> CodexResponsesStreamEvent {
         try JSONDecoder().decode(CodexResponsesEventPayload.self, from: JSONSerialization.data(withJSONObject: value)).event
     }
