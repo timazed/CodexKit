@@ -58,11 +58,12 @@ final class CompactionOutputSchemaPortTests: XCTestCase {
     }
 
     func testRuntimeAutomaticCompactionReceivesTheActiveSamplingContract() async throws {
+        for preTurn in [true, false] {
         let format = ShippingReplyDraft.responseFormat
         let store = InMemoryRuntimeStateStore()
         let backend = CodexResponsesBackend(urlSession: makeTestURLSession())
         let runtime = try makeHistoryRuntime(backend: backend, approvalPresenter: AutoApprovalPresenter(), stateStore: store,
-            contextCompaction: .init(isEnabled: true, mode: .automatic, trigger: .init(estimatedTokenThreshold: 1)))
+            contextCompaction: .init(isEnabled: true, mode: .automatic, trigger: .init(estimatedTokenThreshold: preTurn ? 1 : 100_000)))
         _ = try await runtime.restore()
         _ = try await runtime.useSession(demoSession())
         let thread = try await runtime.createThread(title: "Port")
@@ -72,10 +73,15 @@ final class CompactionOutputSchemaPortTests: XCTestCase {
             let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requestBodyData(for: request)))
             XCTAssertEqual(body.objectValue?["text"]?.objectValue?["format"]?.objectValue?["name"], .string(format.name))
         }
+        if !preTurn {
+            await TestURLProtocol.enqueue(.init(statusCode: 400,
+                body: Data(#"{"error":{"code":"context_length_exceeded"}}"#.utf8), inspect: inspect))
+        }
         await TestURLProtocol.enqueue(.init(body: streamedCompactionReply(), inspect: inspect))
         await TestURLProtocol.enqueue(.init(body: reply(#"{"reply":"Done","priority":"high"}"#), inspect: inspect))
         let result = try await runtime.send(Request(text: "Second question"), in: thread.id, response: ShippingReplyDraft.self)
         XCTAssertEqual(result.reply, "Done")
+        }
     }
 
     private func reply(_ text: String) -> Data {
