@@ -246,7 +246,9 @@ struct StreamErrorPayload: Decodable {
     let type: String?
     let headers: JSONValue?
 
-    var retryAfter: TimeInterval? {
+    var retryAfter: TimeInterval? { Self.retryAfter(headers) }
+
+    static func retryAfter(_ headers: JSONValue?) -> TimeInterval? {
         guard case .object(let values) = headers,
               let entry = values.first(where: { $0.key.lowercased() == "retry-after" }),
               case .string(let value) = entry.value else { return nil }

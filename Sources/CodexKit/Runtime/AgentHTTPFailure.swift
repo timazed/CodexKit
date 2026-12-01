@@ -22,12 +22,19 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
             return status == .ok || status == .badRequest
         case .inferenceHookDenied, .accessProgramNotEnabled:
             return status == .ok || status == .forbidden
+        case .bioPolicy, .cyberPolicy, .invalidPrompt, .usageNotIncluded, .misalignmentPolicyViolation:
+            return status == .ok
         case .invalidWorkspaceSelected, .workspaceAccessDenied:
             return status == .forbidden
         }
     }
 
     private enum ProviderDenialCode: String {
+        case bioPolicy = "bio_policy"
+        case cyberPolicy = "cyber_policy"
+        case invalidPrompt = "invalid_prompt"
+        case usageNotIncluded = "usage_not_included"
+        case misalignmentPolicyViolation = "misalignment_policy_violation"
         case contentPolicyViolation = "content_policy_violation"
         case inferenceHookDenied = "inference_hook_denied"
         case invalidWorkspaceSelected = "invalid_workspace_selected"
@@ -42,6 +49,10 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
 
     /// Exhausted quota requires an account/billing change rather than backoff.
     public var isQuotaExceeded: Bool {
+        if statusCode == 200 {
+            return providerCode == QuotaCode.insufficientQuota.rawValue ||
+                providerCode == QuotaCode.creditBalanceExhausted.rawValue || spendLimitScope != nil
+        }
         guard statusCode == 429 else { return false }
         if providerType == QuotaCode.insufficientQuota.rawValue { return true }
         guard let providerCode else { return false }
@@ -49,11 +60,23 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
     }
 
     private enum QuotaCode: String {
+        case apiKeySpendLimitExceeded = "api_key_spend_limit_exceeded"
         case insufficientQuota = "insufficient_quota"
         case creditBalanceExhausted = "credit_balance_exhausted"
         case organizationSpendLimitExceeded = "organization_spend_limit_exceeded"
         case projectSpendLimitExceeded = "project_spend_limit_exceeded"
         case organizationUsageLimitExceeded = "organization_usage_limit_exceeded"
+    }
+
+    /// Provider-reported spend limit scope, including statusless stream failures.
+    public var spendLimitScope: AgentSpendLimitScope? {
+        guard statusCode == 200 || statusCode == 429 else { return nil }
+        switch providerCode.flatMap(QuotaCode.init(rawValue:)) {
+        case .apiKeySpendLimitExceeded: return .apiKey
+        case .projectSpendLimitExceeded: return .project
+        case .organizationSpendLimitExceeded: return .organization
+        default: return nil
+        }
     }
 
     public init(statusCode: Int, providerCode: String? = nil, providerType: String? = nil,
@@ -68,6 +91,12 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
             self.retryAfter = nil
         }
     }
+}
+
+public enum AgentSpendLimitScope: String, Codable, Hashable, Sendable {
+    case apiKey = "API key"
+    case project
+    case organization
 }
 
 public enum AgentRetrySafety: String, Codable, Hashable, Sendable {
@@ -119,7 +148,8 @@ extension AgentRuntimeError {
         let failure = AgentHTTPFailure(response: response, body: body)
         if failure.isQuotaExceeded {
             return .init(code: .quotaExceeded,
-                message: "The account's quota, credit balance, or spending limit is exhausted. Check account usage and limits before trying again.",
+                message: failure.spendLimitScope.map { "The \($0.rawValue) spending limit is exhausted. Check its usage and limits before trying again." }
+                    ?? "The account's quota, credit balance, or spending limit is exhausted. Check account usage and limits before trying again.",
                 http: failure)
         }
         let unauthorized = response.statusCode == 401

@@ -85,10 +85,13 @@ struct CodexResponsesEventPayload: Decodable {
         case .error:
             let payload = try ErrorPayload(from: decoder)
             let error = try payload.error ?? StreamErrorPayload(from: decoder)
+            let failure = AgentHTTPFailure(statusCode: 200, providerCode: error.code, providerType: error.type)
+            guard failure.isTerminalProviderDenial || failure.isSessionBudgetExceeded || failure.isQuotaExceeded ||
+                StreamErrorCode(rawValue: error.code ?? "") != nil else { return .other }
             return .failed(.init(code: .responsesStreamFailed,
-                message: error.message ?? "The ChatGPT responses stream failed.",
+                message: streamErrorMessage(error),
                 http: .init(statusCode: 200, providerCode: error.code, providerType: error.type,
-                    retryAfter: error.retryAfter)), responseID: nil)
+                    retryAfter: error.retryAfter ?? StreamErrorPayload.retryAfter(payload.headers))), responseID: nil)
         case nil:
             return .other
         }
@@ -99,14 +102,33 @@ struct CodexResponsesEventPayload: Decodable {
             ? "The ChatGPT responses stream completed early: \(response?.incompleteDetails?.reason ?? "unknown")."
             : "The ChatGPT responses stream failed."
         return .failed(.init(code: incomplete ? .responsesStreamIncomplete : .responsesStreamFailed,
-            message: response?.error?.message ?? message,
+            message: response?.error.map(streamErrorMessage) ?? message,
             http: .init(statusCode: 200, providerCode: response?.error?.code, providerType: response?.error?.type,
                 retryAfter: response?.error?.retryAfter)),
             responseID: response?.id)
     }
 
+    // Upstream 513577302 / c5cff4335: unknown statusless notifications are ignored.
+    private enum StreamErrorCode: String {
+        case contextLengthExceeded = "context_length_exceeded"
+        case policyCapacityUnavailable = "policy_capacity_unavailable"
+        case serverIsOverloaded = "server_is_overloaded"
+    }
+
+    private static func streamErrorMessage(_ error: StreamErrorPayload) -> String {
+        if let message = error.message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+        switch error.code {
+        case "bio_policy": return "This content was flagged for possible biological risk."
+        case "cyber_policy": return "This request has been flagged for possible cybersecurity risk."
+        case "invalid_prompt": return error.message ?? "Invalid request."
+        case "misalignment_policy_violation": return "This request was blocked due to a misalignment policy violation."
+        default: return "The ChatGPT responses stream failed."
+        }
+    }
+
     private struct ErrorPayload: Decodable {
         let error: StreamErrorPayload?
+        let headers: JSONValue?
     }
 
     private struct ItemPayload: Decodable {

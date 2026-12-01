@@ -1,0 +1,110 @@
+@testable import CodexKit
+import XCTest
+
+// Upstream 513577302, c5cff4335, cc7a62e19: terminal events must not wait for EOF.
+final class UpstreamStreamErrorPortTests: XCTestCase {
+    func testFailedAndRecognizedErrorEventsFinishHeldOpenConnection() async throws {
+        for envelope in ["response.failed", "error"] {
+            for code in ["bio_policy", "cyber_policy", "invalid_prompt", "misalignment_policy_violation",
+                         "usage_not_included", "insufficient_quota", "credit_balance_exhausted",
+                         "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
+                         "organization_spend_limit_exceeded", "policy_capacity_unavailable", "server_is_overloaded"] {
+                let error: [String: Any] = ["code": code, "message": "Provider explanation", "headers": ["Retry-After": "0"]]
+                let body: [String: Any] = envelope == "error" ? ["type": envelope, "error": error]
+                    : ["type": envelope, "response": ["error": error]]
+                let fixture = HeldErrorFixture(data: try JSONSerialization.data(withJSONObject: body))
+                HeldErrorProtocol.fixture = fixture
+                defer { HeldErrorProtocol.fixture = nil }
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.protocolClasses = [HeldErrorProtocol.self]
+                let session = URLSession(configuration: configuration)
+                defer { session.invalidateAndCancel() }
+                let client = CodexResponsesEventStreamClient(urlSession: session, decoder: JSONDecoder(), logger: AgentLogger())
+                let finished = XCTestExpectation(description: "Terminal failure \(envelope) \(code)")
+                let task = Task {
+                    defer { finished.fulfill() }
+                    let stream = try await client.streamEvents(request: URLRequest(url: URL(string: "https://example.test/responses")!))
+                    var failures = 0
+                    for try await event in stream {
+                        if case let .failed(error, _) = event.kind {
+                            failures += 1
+                            XCTAssertEqual(error.http?.providerCode, code)
+                            XCTAssertEqual(error.message, "Provider explanation")
+                            XCTAssertEqual(error.http?.retryAfter, 0)
+                        }
+                    }
+                    XCTAssertEqual(failures, 1)
+                }
+                await fulfillment(of: [finished, fixture.stopped], timeout: 3)
+                task.cancel() // Bounds cleanup on regression; no socket EOF is ever supplied.
+                try await task.value
+            }
+        }
+    }
+
+    func testUnknownStatuslessErrorsAreIgnoredAndRetryHeadersHaveCorrectPrecedence() throws {
+        for code in ["future_notification", "rate_limit_exceeded"] {
+            let event = try decode(["type": "error", "error": ["code": code]])
+            guard case .other = event.kind else { return XCTFail("Unknown notification must not terminate") }
+        }
+        for (nested, expected) in [("7", 7.0), ("invalid", 11), ("-1", 11)] {
+            let event = try decode(["type": "error", "headers": ["Retry-After": "11"],
+                "error": ["code": "server_is_overloaded", "headers": ["rEtRy-AfTeR": nested]]])
+            guard case let .failed(error, _) = event.kind else { return XCTFail("Expected overload") }
+            XCTAssertEqual(error.http?.retryAfter, expected)
+        }
+    }
+
+    func testStatuslessQuotaAndSpendScopesOverrideReplayAndRecovery() throws {
+        let client = CodexResponsesEventStreamClient(urlSession: makeTestURLSession(), decoder: JSONDecoder(), logger: AgentLogger())
+        for (code, scope) in [("api_key_spend_limit_exceeded", AgentSpendLimitScope.apiKey),
+                              ("project_spend_limit_exceeded", .project), ("organization_spend_limit_exceeded", .organization)] {
+            for status in [200, 429] {
+                let failure = AgentHTTPFailure(statusCode: status, providerCode: code, retryAfter: 0)
+                XCTAssertEqual(failure.spendLimitScope, scope)
+                XCTAssertTrue(failure.isQuotaExceeded)
+                let error = AgentRuntimeError(code: .responsesStreamFailed, message: "limit", http: failure)
+                XCTAssertFalse(client.shouldRetry(error, policy: .init(retryableHTTPStatusCodes: [200, 429])))
+                XCTAssertFalse(AgentRecoveryRetryPolicy(retryableProviderCodes: [code]).canReplace(error))
+            }
+            XCTAssertNil(AgentHTTPFailure(statusCode: 500, providerCode: code).spendLimitScope)
+        }
+        for code in ["bio_policy", "cyber_policy", "invalid_prompt", "usage_not_included", "misalignment_policy_violation"] {
+            let event = try decode(["type": "response.failed", "response": ["error": ["code": code, "message": "  "]]])
+            guard case let .failed(error, _) = event.kind else { return XCTFail("Expected failure") }
+            XCTAssertTrue(error.http?.isTerminalProviderDenial == true)
+            XCTAssertFalse(AgentRecoveryRetryPolicy(retryableProviderCodes: [code]).canReplace(error))
+            if code != "invalid_prompt" { XCTAssertFalse(error.message.trimmingCharacters(in: .whitespaces).isEmpty) }
+        }
+    }
+
+    private func decode(_ value: [String: Any]) throws -> CodexResponsesStreamEvent {
+        try JSONDecoder().decode(CodexResponsesEventPayload.self, from: JSONSerialization.data(withJSONObject: value)).event
+    }
+}
+
+private final class HeldErrorFixture: @unchecked Sendable {
+    let data: Data
+    let stopped = XCTestExpectation(description: "Held connection cancelled")
+    init(data: Data) { self.data = data }
+}
+
+private final class HeldErrorProtocol: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var stored: HeldErrorFixture?
+    static var fixture: HeldErrorFixture? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+    private var current: HeldErrorFixture?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let fixture = Self.fixture else { return }
+        current = fixture
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200,
+            httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("data: ".utf8) + fixture.data + Data("\n\n".utf8))
+    }
+    override func stopLoading() { current?.stopped.fulfill() }
+}

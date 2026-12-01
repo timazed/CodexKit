@@ -246,8 +246,7 @@ struct CodexResponsesEventStreamClient: Sendable {
                             if let payload = try parser.consume(line: line),
                                let event = try parseStreamEvent(from: payload) {
                                 try await continuation.yield(recourse.consume(event))
-                                if case let .failed(error, _) = event.kind,
-                                   (error.http?.isSessionBudgetExceeded == true || error.http?.isTerminalProviderDenial == true) {
+                                if case .failed = event.kind {
                                     continuation.finish()
                                     return
                                 }
@@ -309,7 +308,8 @@ struct CodexResponsesEventStreamClient: Sendable {
     ) -> Bool {
         if let runtimeError = error as? AgentRuntimeError {
             if runtimeError.http?.isSessionBudgetExceeded == true || runtimeError.http?.isTerminalProviderDenial == true { return false }
-            if let failure = runtimeError.http, failure.isPolicyCapacityUnavailable {
+            if let failure = runtimeError.http,
+               failure.isPolicyCapacityUnavailable || failure.providerCode == "server_is_overloaded" {
                 return failure.retryAfter != nil && (failure.statusCode == 200 ||
                     policy.retryableHTTPStatusCodes.contains(failure.statusCode))
             }
