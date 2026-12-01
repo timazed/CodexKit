@@ -20,6 +20,13 @@ extension CodexResponsesBackend: AgentBackendContextCompacting {
         tools: [ToolDefinition],
         session: ChatGPTSession
     ) async throws -> AgentCompactionResult {
+        try await compactContext(thread: thread, effectiveHistory: effectiveHistory, providerContext: providerContext,
+            instructions: instructions, tools: tools, session: session, responseFormat: nil)
+    }
+
+    public func compactContext(thread: AgentThread, effectiveHistory: [AgentMessage],
+        providerContext: AgentProviderContext?, instructions: String, tools: [ToolDefinition],
+        session: ChatGPTSession, responseFormat: AgentStructuredOutputFormat?) async throws -> AgentCompactionResult {
         try Task.checkCancellation()
         let settings = thread.configuration ?? configuration.defaultThreadConfiguration
         let providerState = CodexResponsesProviderState(context: providerContext)
@@ -44,7 +51,8 @@ extension CodexResponsesBackend: AgentBackendContextCompacting {
             })
         let compacted = try await transport.compact(input: input) { input in
             try factory.buildURLRequest(threadConfiguration: settings,
-                instructions: instructions, responseContract: nil, threadID: thread.id,
+                instructions: instructions, responseContract: CodexCompactionOutputFormat.resolve(responseFormat, model: settings.model)
+                    .map { AgentResponseContract(format: $0, deliveryMode: .oneShot) }, threadID: thread.id,
                 items: (input + [.object(["type": ResponsesItemType.compactionTrigger.jsonValue])]).map(WorkingHistoryItem.raw),
                 tools: tools, session: session, isCompaction: true)
         }
@@ -56,4 +64,4 @@ extension CodexResponsesBackend: AgentBackendContextCompacting {
     }
 }
 
-extension CodexResponsesBackend: AgentBackendProviderContextCompacting {}
+extension CodexResponsesBackend: AgentBackendStructuredContextCompacting {}

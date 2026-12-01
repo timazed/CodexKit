@@ -110,7 +110,8 @@ extension AgentRuntime {
                 if prepared.storesTurnState {
                     try await maybeCompactThreadContextBeforeTurn(thread: prepared.thread, request: prepared.request,
                         priorHistory: prepared.priorHistory, pendingUserMessage: prepared.userMessage,
-                        resolvedInstructions: instructions, resolvedTurnSkills: skills, tools: tools, session: session)
+                        resolvedInstructions: instructions, resolvedTurnSkills: skills, tools: tools, session: session,
+                        responseFormat: prepared.responseContract?.textFormat)
                 }
                 let start = try await beginTurnWithUnauthorizedRecovery(
                     thread: prepared.thread,
