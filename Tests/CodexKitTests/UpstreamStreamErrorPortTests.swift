@@ -44,8 +44,9 @@ final class UpstreamStreamErrorPortTests: XCTestCase {
 
     func testUnknownStatuslessErrorsAreIgnoredAndRetryHeadersHaveCorrectPrecedence() throws {
         for code in ["future_notification", "rate_limit_exceeded"] {
-            let event = try decode(["type": "error", "error": ["code": code]])
-            guard case .other = event.kind else { return XCTFail("Unknown notification must not terminate") }
+            let data = try JSONSerialization.data(withJSONObject: ["type": "error", "error": ["code": code]])
+            let client = CodexResponsesEventStreamClient(urlSession: makeTestURLSession(), decoder: JSONDecoder(), logger: AgentLogger())
+            XCTAssertNil(try client.parseStreamEvent(from: .init(event: nil, data: String(decoding: data, as: UTF8.self))))
         }
         for (nested, expected) in [("7", 7.0), ("invalid", 11), ("-1", 11)] {
             let event = try decode(["type": "error", "headers": ["Retry-After": "11"],

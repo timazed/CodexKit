@@ -48,6 +48,13 @@ struct CodexResponsesEventPayload: Decodable {
         }
     }
 
+    var isUnrecognizedErrorEvent: Bool {
+        guard type == ResponsesEventType.error.rawValue, case let .failed(error, _) = event.kind,
+              let failure = error.http else { return false }
+        return !failure.isTerminalProviderDenial && !failure.isSessionBudgetExceeded && !failure.isQuotaExceeded &&
+            StreamErrorCode(rawValue: failure.providerCode ?? "") == nil
+    }
+
     private static func decodeKind(_ type: ResponsesEventType?, from decoder: Decoder) throws -> CodexResponsesStreamEvent.Kind {
         switch type {
         case .rateLimits:
@@ -85,9 +92,6 @@ struct CodexResponsesEventPayload: Decodable {
         case .error:
             let payload = try ErrorPayload(from: decoder)
             let error = try payload.error ?? StreamErrorPayload(from: decoder)
-            let failure = AgentHTTPFailure(statusCode: 200, providerCode: error.code, providerType: error.type)
-            guard failure.isTerminalProviderDenial || failure.isSessionBudgetExceeded || failure.isQuotaExceeded ||
-                StreamErrorCode(rawValue: error.code ?? "") != nil else { return .other }
             return .failed(.init(code: .responsesStreamFailed,
                 message: streamErrorMessage(error),
                 http: .init(statusCode: 200, providerCode: error.code, providerType: error.type,

@@ -137,6 +137,8 @@ struct CodexResponsesEventStreamClient: Sendable {
     var responseBudget: CodexResponseBudget?
     var rateLimitObserver: @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in }
     var httpErrorPrefix = "responses"
+    enum ErrorEventPolicy: Sendable { case recognizedResponsesErrors, allImageErrors }
+    var errorEventPolicy: ErrorEventPolicy = .recognizedResponsesErrors
 
     func streamEvents(
         request: URLRequest
@@ -428,6 +430,7 @@ struct CodexResponsesEventStreamClient: Sendable {
         }
         if envelope.type == "response.metadata" { return envelope.event }
         let logsResponsePayload = envelope.logsResponsePayload
+        if envelope.isUnrecognizedErrorEvent, errorEventPolicy == .recognizedResponsesErrors { return nil }
         let logsPayload = logger.isVerboseEnabled(for: .network)
             || (logsResponsePayload && logger.isEnabled(.debug, for: .network))
         let sanitizedPayload = logsPayload ? sanitizedResponsesJSONString(from: payloadData) : ""
