@@ -34,6 +34,15 @@ final class ImageBackendMetadataPortTests: XCTestCase {
         XCTAssertNil(try decode([nil]).first?.image.generationMetadata?.backendMetadata)
     }
 
+    func testMetadataByteLimitIsInclusiveAndMeasuredOnEncodedJSON() throws {
+        let overhead = "{\"value\":\"\"}".utf8.count
+        let exact = "{\"value\":\"" + String(repeating: "x", count: 1_024 * 1_024 - overhead) + "\"}"
+        XCTAssertEqual(exact.utf8.count, 1_024 * 1_024)
+        XCTAssertNotNil(try decode([exact]).first?.image.generationMetadata?.backendMetadata)
+        let tooLarge = exact.replacingOccurrences(of: "xxx", with: "ééé", options: [], range: exact.range(of: "xxx"))
+        XCTAssertNil(try decode([tooLarge]).first?.image.generationMetadata?.backendMetadata)
+    }
+
     func testDepthBoundariesMatchUpstreamIncludingExtremeNesting() throws {
         for (depth, keep) in [(23, true), (24, false), (120, false), (512, false)] {
             let nested = String(repeating: "{\"child\":", count: depth) + "null" + String(repeating: "}", count: depth)
