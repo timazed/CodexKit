@@ -16,7 +16,7 @@ final class CompactionOutputSchemaPortTests: XCTestCase {
                     await TestURLProtocol.enqueue(.init(body: streamedCompactionReply(), inspect: { request in
                         let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(requestBodyData(for: request)))
                         let sampling = try CodexResponsesRequestFactory(configuration: .init(), encoder: JSONEncoder())
-                            .buildURLRequest(threadConfiguration: .init(model: model), instructions: "same", responseContract:
+                            .buildURLRequest(threadConfiguration: .init(model: model, reasoningEffort: .low), instructions: "same", responseContract:
                                 .init(format: format, deliveryMode: .oneShot), threadID: "thread", items: [], tools: [], session: demoSession())
                         let sample = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(sampling.httpBody))
                         XCTAssertEqual(body.objectValue?["prompt_cache_key"], sample.objectValue?["prompt_cache_key"])
@@ -25,7 +25,7 @@ final class CompactionOutputSchemaPortTests: XCTestCase {
                     }))
                     XCTAssertEqual(CodexCompactionOutputFormat.resolve(format, model: model), expected)
                     let backend = CodexResponsesBackend(urlSession: makeTestURLSession())
-                    _ = try await backend.compactContext(thread: .init(id: "thread", configuration: .init(model: model)),
+                    _ = try await backend.compactContext(thread: .init(id: "thread", configuration: .init(model: model, reasoningEffort: .low)),
                         effectiveHistory: [.init(threadID: "thread", role: .user, text: "Question")],
                         providerContext: nil, instructions: "same", tools: [], session: demoSession(), responseFormat: format)
                 }
