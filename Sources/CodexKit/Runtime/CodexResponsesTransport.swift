@@ -89,6 +89,11 @@ struct CodexResponsesRequestFactory: Sendable {
         request.setValue(requestID, forHTTPHeaderField: "x-client-request-id")
         request.setValue(configuration.originator, forHTTPHeaderField: "originator")
 
+        // Upstream 8ecb4c9d0, ae6c0c8ac, 98f8a3311: explicit provider headers win.
+        // Replay retains the encrypted ciphertext on completed reasoning items.
+        request.setValue("tools,usage.attribution", forHTTPHeaderField: "x-codex-exclude")
+        request.setValue("delta.sequence_number,reasoning.added.encrypted_content",
+            forHTTPHeaderField: "x-codex-exclude-stream-fields")
         for (header, value) in configuration.extraHeaders {
             request.setValue(value, forHTTPHeaderField: header)
         }
