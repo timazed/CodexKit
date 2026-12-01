@@ -19,7 +19,7 @@ enum CodexImageMetadataDecoding {
             try string(bytes, &index)
             let keyEnd = index
             whitespace(bytes, &index)
-            guard index < bytes.count, bytes[index] == 58,
+            guard keyEnd - start <= 86, index < bytes.count, bytes[index] == 58,
                   (try? JSONDecoder().decode(String.self, from: Data(bytes[start..<keyEnd]))) == "image_metadata"
             else { continue }
             index += 1
@@ -66,7 +66,7 @@ enum CodexImageMetadataDecoding {
                 switch bytes[index] {
                 case 123: index += 1; states.append(.objectKey(depth, first: true))
                 case 91: index += 1; states.append(.arrayValue(depth, first: true))
-                case 34: try string(bytes, &index)
+                case 34: try string(bytes, &index, validate: true)
                 case 116: try literal("true", bytes, &index)
                 case 102: try literal("false", bytes, &index)
                 case 110: try literal("null", bytes, &index)
@@ -74,7 +74,7 @@ enum CodexImageMetadataDecoding {
                 }
             case let .objectKey(depth, first):
                 if first && bytes[index] == 125 { index += 1; continue }
-                try string(bytes, &index)
+                try string(bytes, &index, validate: true)
                 whitespace(bytes, &index)
                 guard index < bytes.count, bytes[index] == 58 else { throw invalid() }
                 index += 1
@@ -99,7 +99,7 @@ enum CodexImageMetadataDecoding {
         return maximum
     }
 
-    private static func string(_ bytes: [UInt8], _ index: inout Int) throws {
+    private static func string(_ bytes: [UInt8], _ index: inout Int, validate: Bool = false) throws {
         let start = index
         guard index < bytes.count, bytes[index] == 34 else { throw invalid() }
         index += 1
@@ -108,7 +108,7 @@ enum CodexImageMetadataDecoding {
             index += 1
             if byte == 34 {
                 // Validate Unicode, surrogate pairs and escapes, not only delimiters.
-                _ = try JSONDecoder().decode(String.self, from: Data(bytes[start..<index]))
+                if validate { _ = try JSONDecoder().decode(String.self, from: Data(bytes[start..<index])) }
                 return
             }
             if byte == 92 {
