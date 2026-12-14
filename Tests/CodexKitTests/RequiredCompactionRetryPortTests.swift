@@ -21,6 +21,14 @@ final class RequiredCompactionRetryPortTests: XCTestCase {
         }
     }
 
+    func testConnectionFailuresUseTheSameBudgetWithoutLoggingProviderBodies() async throws {
+        for _ in 0..<4 { await TestURLProtocol.enqueue(.init(body: Data(), error: URLError(.notConnectedToInternet))) }
+        await TestURLProtocol.enqueue(.init(body: streamedCompactionReply()))
+        let backend = CodexResponsesBackend(configuration: .init(requestRetryPolicy:
+            .init(maxAttempts: 5, initialBackoff: 0, maxBackoff: 0, jitterFactor: 0)), urlSession: makeTestURLSession())
+        _ = try await backend.compactContext(thread: .init(id: "thread"), effectiveHistory: [], instructions: "", tools: [], session: demoSession())
+    }
+
     func testBudgetExhaustionAndCancellationDoNotCommitCompaction() async throws {
         for _ in 0..<4 { await TestURLProtocol.enqueue(.init(statusCode: 503, body: Data())) }
         let backend = CodexResponsesBackend(configuration: .init(requestRetryPolicy:
