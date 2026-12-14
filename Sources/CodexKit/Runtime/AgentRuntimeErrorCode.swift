@@ -1,6 +1,7 @@
 /// Codes emitted by the SDK. Provider and application codes remain available
 /// through `AgentRuntimeError.code` even when they are not known to this version.
 public enum AgentRuntimeErrorCode: String, Codable, CaseIterable, Sendable {
+    case gatewaySpendLimitExceeded = "gateway_spend_limit_exceeded"
     case assistantResponseMissing = "assistant_response_missing"
     case authenticationRecoveryExhausted = "authentication_recovery_exhausted"
     case contextChangedDuringCompaction = "context_changed_during_compaction"

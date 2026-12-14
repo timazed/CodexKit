@@ -170,7 +170,7 @@ extension AgentRuntimeError {
         let failure = AgentHTTPFailure(response: response, body: body)
         if failure.isGatewaySpendLimitExceeded {
             let providerMessage = (try? JSONDecoder().decode(CodexHTTPProviderError.self, from: body))?.message
-            return .init(code: "gateway_spend_limit_exceeded", message:
+            return .init(code: .gatewaySpendLimitExceeded, message:
                 providerMessage.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
                 ?? "You've reached your spend limit. Contact your administrator for more access.", http: failure)
         }
