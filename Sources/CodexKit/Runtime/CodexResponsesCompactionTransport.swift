@@ -15,7 +15,8 @@ struct CodexResponsesCompactionTransport {
         let client = CodexResponsesEventStreamClient(urlSession: urlSession, decoder: decoder, logger: logger)
         let budget = CodexResponseBudget(maximumBytes: configuration.maximumResponseBytes)
         let policy = configuration.requestRetryPolicy
-        let attempts = min(3, policy.maxAttempts)
+        // Foreground compaction uses the configured sampling budget (upstream 008af1396).
+        let attempts = policy.maxAttempts
         for attempt in 1...attempts {
             do {
                 let checkpoint = try await collect(request: request, client: client, budget: budget)
