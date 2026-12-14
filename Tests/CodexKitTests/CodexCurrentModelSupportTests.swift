@@ -99,7 +99,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
                 let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(request.httpBody))
                 XCTAssertEqual(body.objectValue?["model"], .string(model.rawValue))
                 XCTAssertEqual(body.objectValue?["reasoning"]?.objectValue?["effort"],
-                               .string(effort.apiValue))
+                               .string(model == .gpt63Astra && effort == .ultra ? "xhigh" : effort.apiValue))
                 XCTAssertEqual(body.objectValue?["input"]?.arrayValue?.first?.objectValue?["content"]?
                     .arrayValue?.first?.objectValue?["detail"], .string("original"))
             }

@@ -2,6 +2,16 @@
 import XCTest
 
 final class GPT63PortTests: XCTestCase {
+    func testModelSpecificUltraResolvesToUpstreamXHighAndRetainsLocalSelection() throws {
+        for model in [CodexModel.gpt63Astra, .gpt62Astra] {
+            let request = try CodexResponsesRequestFactory(configuration: .init(), encoder: JSONEncoder()).buildURLRequest(
+                threadConfiguration: .init(model: model, reasoningEffort: .ultra), instructions: "", responseContract: nil,
+                threadID: "thread", items: [], tools: [], session: demoSession())
+            let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(request.httpBody))
+            XCTAssertEqual(body.objectValue?["reasoning"]?.objectValue?["effort"], .string(model == .gpt63Astra ? "xhigh" : "max"))
+        }
+    }
+
     func testCatalogAndWireEffortFollowUpstreamWithoutChangingExistingDefault() throws {
         let info = try XCTUnwrap(CodexModel.gpt63Astra.info)
         XCTAssertEqual(info.displayName, "GPT-6.3-Astra")

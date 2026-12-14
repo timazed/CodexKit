@@ -80,10 +80,26 @@ struct ResponsesReasoningConfiguration: Encodable {
 
     let effort: String
     let summary: Summary?
+    private let selection: ReasoningEffort
+    private enum CodingKeys: String, CodingKey { case effort, summary }
 
     init(effort: ReasoningEffort, summary: Summary? = nil) {
         self.summary = summary
+        self.selection = effort
         self.effort = effort.apiValue
+    }
+
+    private init(selection: ReasoningEffort, effort: String, summary: Summary?) {
+        self.selection = selection
+        self.effort = effort
+        self.summary = summary
+    }
+
+    func resolved(for model: String) -> Self {
+        // GPT-6.3's bundled multi_agent_reasoning_effort is xhigh (219674a39).
+        // Selection alone does not enable upstream's agent delegation machinery.
+        guard model == CodexModel.gpt63Astra.rawValue, selection == .ultra else { return self }
+        return .init(selection: selection, effort: ReasoningEffort.extraHigh.rawValue, summary: summary)
     }
 }
 
