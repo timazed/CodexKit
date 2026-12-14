@@ -12,6 +12,7 @@ final class ReasoningEffortTests: XCTestCase {
             (.extraHigh, "xhigh"),
             (.max, "max"),
             (.ultra, "ultra"),
+            (.persistent, "persistent"),
         ]
 
         XCTAssertEqual(ReasoningEffort.allCases, efforts.map(\.0))
