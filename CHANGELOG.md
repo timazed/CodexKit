@@ -6,6 +6,35 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-14
+
+### Added
+
+- Add GPT-6.3 Astra (`.gpt63Astra`) and update discovery to client version 0.177.4. The bundled context window is 272,000 tokens; model availability remains account-dependent.
+- Add the persistent inference selection, encoded as `disabled`, and use GPT-6.3's model-specific `xhigh` mapping for Ultra. Update both demo pickers.
+- Preserve bounded per-image backend metadata through generated images and file/SQLite/Realm history. Invalid or excessive metadata is discarded without losing images.
+- Expose typed provider spending-limit scope, terminal gateway spending-cap errors, and persisted absolute retry deadlines.
+
+### Fixed
+
+- Finish failed Responses streams immediately, preserve retry advice, recognize statusless terminal provider errors, and prevent quota/policy failures from being replayed or converted to local compaction.
+- Preserve native structured-output schemas and strictness during modern-model compaction, with upstream legacy-family exceptions.
+- Honor the configured sampling retry budget during foreground compaction, including cancellation during backoff.
+- Normalize provider request IDs across text, compaction, and image diagnostics.
+- Recover one timed-out simulator installation and align release verification with branch CI status.
+
+### Changed
+
+- Negotiate upstream Responses payload exclusions while preserving explicit header overrides, request tools, and final reasoning ciphertext.
+
+### Upgrading
+
+- Select Swift package version `2.5.0`. Swift 6.1+, iOS 17+, and macOS 14+ remain supported. No storage migration is required.
+- Applications with exhaustive switches over `ReasoningEffort`, `CodexModelInputModality`, or `AgentRuntimeErrorCode` must handle the new persistent, audio, and gateway-spend-limit cases.
+- Audio is catalog metadata; this release does not introduce an audio request API. Persistent inference does not add upstream's long-running agent scheduler or provider pause/resume. Existing SDK model defaults and execution limits remain in effect. See [GPT-6.3 support](docs/gpt-63-astra.md).
+- Custom compaction backends can opt into `AgentBackendStructuredContextCompacting`; existing conformances remain supported.
+- The independently published Cloud package remains at `0.2.6`. Prompt-cache TTL and animated GIF generation remain excluded.
+
 ## [2.4.0] - 2026-11-20
 
 ### Added
@@ -820,7 +849,8 @@ This prerelease adds account names, host-managed sessions, and execution handles
 - Refactored demo app into smaller Swift files for clearer ownership and readability.
 - Updated README docs with production setup guidance and end-to-end examples.
 
-[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/timazed/CodexKit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/timazed/CodexKit/compare/v2.3.0...v2.4.0
 [2.0.0]: https://github.com/timazed/CodexKit/compare/v1.1.0...v2.0.0
 [2.0.0-alpha.42]: https://github.com/timazed/CodexKit/compare/v2.0.0-alpha.41...v2.0.0-alpha.42
