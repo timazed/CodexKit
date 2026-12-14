@@ -9,6 +9,8 @@ public struct AgentImageGenerationMetadata: Codable, Hashable, Sendable {
     public let outputFormat: String?
     public let quality: String?
     public let size: String?
+    /// Optional backend object, retained for clients and persistence, never added to model tool output.
+    public var backendMetadata: [String: JSONValue]?
 
     public init(
         id: String,
