@@ -111,7 +111,8 @@ extension AgentRuntime {
         resolvedInstructions: ResolvedAgentInstructions,
         resolvedTurnSkills: ResolvedTurnSkills,
         tools: [ToolDefinition],
-        session: ChatGPTSession
+        session: ChatGPTSession,
+        responseFormat: AgentStructuredOutputFormat? = nil
     ) async throws {
         guard shouldUseCompaction(),
               contextCompactionConfiguration.mode.supportsAutomatic
@@ -150,7 +151,8 @@ extension AgentRuntime {
             effectiveHistory: priorHistory,
             pendingUserMessage: pendingUserMessage,
             tools: tools,
-            session: session
+            session: session,
+            responseFormat: responseFormat
         )
     }
 
@@ -162,6 +164,7 @@ extension AgentRuntime {
         resolvedTurnSkills: ResolvedTurnSkills,
         tools: [ToolDefinition],
         session: ChatGPTSession,
+        responseFormat: AgentStructuredOutputFormat? = nil,
         error: Error
     ) async throws -> Bool {
         guard shouldUseCompaction(),
@@ -188,7 +191,8 @@ extension AgentRuntime {
             effectiveHistory: historyToCompact,
             pendingUserMessage: pendingUserMessage,
             tools: tools,
-            session: session
+            session: session,
+            responseFormat: responseFormat
         )
         return true
     }
@@ -241,7 +245,8 @@ extension AgentRuntime {
         effectiveHistory historyOverride: [AgentMessage]? = nil,
         pendingUserMessage: AgentMessage? = nil,
         tools: [ToolDefinition],
-        session: ChatGPTSession
+        session: ChatGPTSession,
+        responseFormat: AgentStructuredOutputFormat? = nil
     ) async throws -> AgentThreadContextState {
         guard shouldUseCompaction() else {
             throw AgentRuntimeError.contextCompactionDisabled()
@@ -275,7 +280,8 @@ extension AgentRuntime {
             effectiveHistory: historyToCompact,
             instructions: resolvedInstructions.contextCompactionText,
             tools: tools,
-            session: session
+            session: session,
+            responseFormat: responseFormat
         )
         try Task.checkCancellation()
         try await validateActiveAuthentication(session)
@@ -371,7 +377,8 @@ extension AgentRuntime {
         effectiveHistory: [AgentMessage],
         instructions: String,
         tools: [ToolDefinition],
-        session: ChatGPTSession
+        session: ChatGPTSession,
+        responseFormat: AgentStructuredOutputFormat? = nil
     ) async throws -> (result: AgentCompactionResult, usedInstructions: Bool) {
         let strategy = contextCompactionConfiguration.strategy
         if strategy != .localOnly {
@@ -380,6 +387,11 @@ extension AgentRuntime {
             do {
                 let recovered = try await withUnauthorizedRecovery(initialSession: session) { session in
                     do {
+                        if let compactingBackend = backend as? any AgentBackendStructuredContextCompacting {
+                            return try await compactingBackend.compactContext(thread: thread,
+                                effectiveHistory: effectiveHistory, providerContext: context,
+                                instructions: instructions, tools: tools, session: session, responseFormat: responseFormat)
+                        }
                         if let compactingBackend = backend as? any AgentBackendProviderContextCompacting {
                             return try await compactingBackend.compactContext(thread: thread,
                                 effectiveHistory: effectiveHistory, providerContext: context,
