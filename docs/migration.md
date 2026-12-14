@@ -4,6 +4,16 @@
 
 Use these notes when upgrading from 1.x or earlier 2.0 alpha snapshots. Release history remains in the changelog.
 
+## Stable 2.5.0
+
+Select Swift package version `2.5.0`. This release adds GPT-6.3 Astra, structured compaction parity, bounded image backend metadata, improved provider errors/retry guidance, and normalized request IDs.
+
+Update exhaustive switches for `ReasoningEffort.persistent`, `CodexModelInputModality.audio`, and `AgentRuntimeErrorCode.gatewaySpendLimitExceeded`. Persistent settings encode as `disabled` for inference; they do not enable upstream's persistent agent scheduler or pause/resume. Audio remains model catalog metadata, not a new input API. See [GPT-6.3 support](gpt-63-astra.md).
+
+Remote compaction carries the active native response schema for modern models. Custom backends may adopt `AgentBackendStructuredContextCompacting`; existing compaction backends remain source compatible. Foreground compaction now respects the full configured request retry budget instead of a separate three-attempt cap.
+
+Image metadata is available through `generationMetadata.backendMetadata`. Missing legacy metadata and older failures without `retryAt` still decode. No storage migration is required. Swift 6.1+, iOS 17+, and macOS 14+ remain supported; the Cloud package remains at `0.2.6`.
+
 ## Stable 2.4.0
 
 Select Swift package version `2.4.0`. GPT-6.2 Sol and Astra are available through `.gpt62Sol` and `.gpt62Astra`, with account-dependent model discovery. Existing model selections and the default remain supported.
