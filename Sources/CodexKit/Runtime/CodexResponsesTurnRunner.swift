@@ -328,7 +328,7 @@ struct CodexResponsesTurnRunner {
                         ]
                     )
                     if let error = error as? AgentRuntimeError {
-                        throw error.withRetryInformation(.init(attempt: attempt, maximumAttempts: retryPolicy.maxAttempts,
+                        throw error.withTerminalRateLimitGuidance().withRetryInformation(.init(attempt: attempt, maximumAttempts: retryPolicy.maxAttempts,
                             isRetryable: retryDecision.retryableError,
                             safety: retryState.hasVisibleOutput ? .outputAlreadyEmitted : .beforeOutput))
                     }

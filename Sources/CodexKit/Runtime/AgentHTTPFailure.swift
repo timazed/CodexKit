@@ -6,6 +6,8 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
     public let providerType: String?
     public let requestID: String?
     public let retryAfter: TimeInterval?
+    /// Absolute provider-advice deadline, retained across history/recovery replay.
+    public private(set) var retryAt: Date?
 
     /// A terminal provider session budget; retry headers do not make it recoverable.
     public var isSessionBudgetExceeded: Bool { providerCode == "budget_reached" }
@@ -61,7 +63,12 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
     public var isPolicyCapacityUnavailable: Bool { providerCode == "policy_capacity_unavailable" }
 
     /// Exhausted quota requires an account/billing change rather than backoff.
+    public var isGatewaySpendLimitExceeded: Bool {
+        statusCode == 429 && providerCode == "spend_limit_reached" && providerType == "usage_limit_reached"
+    }
+
     public var isQuotaExceeded: Bool {
+        if isGatewaySpendLimitExceeded { return true }
         if statusCode == 200 {
             return providerCode == QuotaCode.insufficientQuota.rawValue ||
                 providerCode == QuotaCode.creditBalanceExhausted.rawValue || spendLimitScope != nil
@@ -103,6 +110,7 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
         } else {
             self.retryAfter = nil
         }
+        self.retryAt = self.retryAfter.flatMap { $0 > 0 ? Date().addingTimeInterval($0) : nil }
     }
 }
 
@@ -140,6 +148,7 @@ extension AgentHTTPFailure {
             providerType: (error?["type"] as? String).map { String($0.prefix(1_024)) },
             requestID: CodexRequestID.preferred(in: response),
             retryAfter: Self.retryAfter(response.value(forHTTPHeaderField: "Retry-After"), now: now))
+        retryAt = retryAfter.flatMap { $0 > 0 ? now.addingTimeInterval($0) : nil }
     }
 
     static func retryAfter(_ value: String?, now: Date) -> TimeInterval? {
@@ -158,6 +167,12 @@ extension AgentHTTPFailure {
 extension AgentRuntimeError {
     static func httpFailure(response: HTTPURLResponse, body: Data = Data(), prefix: String, message: String) -> Self {
         let failure = AgentHTTPFailure(response: response, body: body)
+        if failure.isGatewaySpendLimitExceeded {
+            let providerMessage = (try? JSONDecoder().decode(CodexHTTPProviderError.self, from: body))?.message
+            return .init(code: "gateway_spend_limit_exceeded", message:
+                providerMessage.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                ?? "You've reached your spend limit. Contact your administrator for more access.", http: failure)
+        }
         if failure.isQuotaExceeded {
             return .init(code: .quotaExceeded,
                 message: failure.spendLimitScope.map { "The \($0.rawValue) spending limit is exhausted. Check its usage and limits before trying again." }
