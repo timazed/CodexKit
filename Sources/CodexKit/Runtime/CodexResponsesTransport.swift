@@ -137,6 +137,8 @@ struct CodexResponsesEventStreamClient: Sendable {
     var responseBudget: CodexResponseBudget?
     var rateLimitObserver: @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in }
     var httpErrorPrefix = "responses"
+    enum ErrorEventPolicy: Sendable { case recognizedResponsesErrors, allImageErrors }
+    var errorEventPolicy: ErrorEventPolicy = .recognizedResponsesErrors
 
     func streamEvents(
         request: URLRequest
@@ -246,8 +248,7 @@ struct CodexResponsesEventStreamClient: Sendable {
                             if let payload = try parser.consume(line: line),
                                let event = try parseStreamEvent(from: payload) {
                                 try await continuation.yield(recourse.consume(event))
-                                if case let .failed(error, _) = event.kind,
-                                   (error.http?.isSessionBudgetExceeded == true || error.http?.isTerminalProviderDenial == true) {
+                                if case .failed = event.kind {
                                     continuation.finish()
                                     return
                                 }
@@ -308,8 +309,11 @@ struct CodexResponsesEventStreamClient: Sendable {
         policy: RequestRetryPolicy
     ) -> Bool {
         if let runtimeError = error as? AgentRuntimeError {
+            if let failure = runtimeError.http, failure.providerCode == "context_length_exceeded",
+               let status = HTTPStatusCode(rawValue: failure.statusCode), status == .ok || status == .badRequest { return false }
             if runtimeError.http?.isSessionBudgetExceeded == true || runtimeError.http?.isTerminalProviderDenial == true { return false }
-            if let failure = runtimeError.http, failure.isPolicyCapacityUnavailable {
+            if let failure = runtimeError.http,
+               failure.isPolicyCapacityUnavailable || failure.providerCode == "server_is_overloaded" {
                 return failure.retryAfter != nil && (failure.statusCode == 200 ||
                     policy.retryableHTTPStatusCodes.contains(failure.statusCode))
             }
@@ -428,6 +432,7 @@ struct CodexResponsesEventStreamClient: Sendable {
         }
         if envelope.type == "response.metadata" { return envelope.event }
         let logsResponsePayload = envelope.logsResponsePayload
+        if envelope.isUnrecognizedErrorEvent, errorEventPolicy == .recognizedResponsesErrors { return nil }
         let logsPayload = logger.isVerboseEnabled(for: .network)
             || (logsResponsePayload && logger.isEnabled(.debug, for: .network))
         let sanitizedPayload = logsPayload ? sanitizedResponsesJSONString(from: payloadData) : ""
