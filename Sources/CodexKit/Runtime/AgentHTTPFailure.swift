@@ -96,8 +96,7 @@ extension AgentHTTPFailure {
         self.init(statusCode: response.statusCode,
             providerCode: (error?["code"] as? String).map { String($0.prefix(1_024)) },
             providerType: (error?["type"] as? String).map { String($0.prefix(1_024)) },
-            requestID: (response.value(forHTTPHeaderField: "x-request-id")
-                ?? response.value(forHTTPHeaderField: "request-id")).map { String($0.prefix(1_024)) },
+            requestID: CodexRequestID.preferred(in: response),
             retryAfter: Self.retryAfter(response.value(forHTTPHeaderField: "Retry-After"), now: now))
     }
 
