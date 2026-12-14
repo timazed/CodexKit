@@ -12,9 +12,10 @@ final class CompactionInputOrderingPortTests: XCTestCase {
         XCTAssertEqual(result.providerContext?.payload.objectValue?["items"]?.arrayValue, input + [checkpoint])
     }
 
+    override func setUp() async throws { await TestURLProtocol.reset() }
+    override func tearDown() async throws { await TestURLProtocol.reset() }
+
     func testPendingInputAppearsOnceAfterCompactedSourceHistory() async throws {
-        await TestURLProtocol.reset()
-        defer { Task { await TestURLProtocol.reset() } }
         let backend = CodexResponsesBackend(urlSession: makeTestURLSession())
         let runtime = try makeHistoryRuntime(backend: backend, approvalPresenter: AutoApprovalPresenter(),
             stateStore: InMemoryRuntimeStateStore(), contextCompaction: .init(isEnabled: true, mode: .automatic,
@@ -44,5 +45,5 @@ final class CompactionInputOrderingPortTests: XCTestCase {
         .object(["type": .string("message"), "id": .string(id), "role": .string("user"),
             "content": .array([.object(["type": .string("input_text"), "text": .string(text)])])])
     }
-    private var completion: Data { Data("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"done\"}}\n\n".utf8) }
+    private var completion: Data { Data("data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Done\"}]}}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"done\"}}\n\n".utf8) }
 }
