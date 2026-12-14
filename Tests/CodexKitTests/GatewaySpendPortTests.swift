@@ -28,6 +28,49 @@ final class GatewaySpendPortTests: XCTestCase {
         XCTAssertFalse(AgentHTTPFailure(statusCode: 429, providerCode: "spend_limit_reached", providerType: "other").isGatewaySpendLimitExceeded)
     }
 
+    func testFinalRateLimitGuidanceReachesSamplingAndCompaction() async throws {
+        for compact in [false, true] {
+            await TestURLProtocol.reset()
+            await TestURLProtocol.enqueue(.init(statusCode: 429, headers: ["Retry-After": "2"], body: Data()))
+            let backend = CodexResponsesBackend(configuration: .init(requestRetryPolicy: .disabled), urlSession: makeTestURLSession())
+            do {
+                if compact {
+                    _ = try await backend.compactContext(thread: .init(id: "thread"), effectiveHistory: [], instructions: "", tools: [], session: demoSession())
+                } else {
+                    let stream = try await backend.beginTurn(thread: .init(id: "thread"), history: [], message: Request(text: "Hello"),
+                        instructions: "", responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: demoSession())
+                    for try await _ in stream.events {}
+                }
+                XCTFail("Expected final rate limit")
+            } catch let error as AgentRuntimeError {
+                XCTAssertNotNil(error.http?.retryAt)
+                XCTAssertTrue(error.message.contains("Try again at "))
+                XCTAssertTrue(error.message.contains("UTC"))
+                XCTAssertEqual(try JSONDecoder().decode(AgentRuntimeError.self, from: JSONEncoder().encode(error)), error)
+            }
+        }
+    }
+
+    func testGatewayFailureAndRateLimitsSurviveRuntimePersistence() async throws {
+        let store = InMemoryRuntimeStateStore()
+        let backend = CodexResponsesBackend(urlSession: makeTestURLSession())
+        let runtime = try makeHistoryRuntime(backend: backend, approvalPresenter: AutoApprovalPresenter(), stateStore: store)
+        _ = try await runtime.restore()
+        _ = try await runtime.useSession(demoSession())
+        let thread = try await runtime.createThread()
+        await TestURLProtocol.enqueue(.init(statusCode: 429,
+            headers: ["x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300"],
+            body: Data(#"{"error":{"type":"usage_limit_reached","code":"spend_limit_reached","message":"Contact administrator"}}"#.utf8)))
+        do { _ = try await runtime.send(Request(text: "Go"), in: thread.id); XCTFail("Expected spend limit") }
+        catch let error as AgentRuntimeError { XCTAssertEqual(error.code, "gateway_spend_limit_exceeded") }
+        let saved = try await store.loadState()
+        let encoded = String(decoding: try JSONEncoder().encode(saved), as: UTF8.self)
+        XCTAssertTrue(encoded.contains("gateway_spend_limit_exceeded"))
+        XCTAssertTrue(encoded.contains("Contact administrator"))
+        let limits = try await runtime.rateLimits()
+        XCTAssertEqual(limits.first?.primary?.usedPercent, 100)
+    }
+
     func testRateLimitDeadlineSurvivesPersistenceAndRepeatedPresentation() throws {
         let response = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://example.test")!, statusCode: 429,
             httpVersion: nil, headerFields: ["Retry-After": "2.2"]))

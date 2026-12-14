@@ -15,8 +15,13 @@ final class AgentHTTPFailureTests: XCTestCase {
         } catch {
             let error = try XCTUnwrap(error as? AgentRuntimeError)
             XCTAssertEqual(error.code, "responses_http_status_429")
-            XCTAssertEqual(error.http, .init(statusCode: 429, providerCode: "quota_exhausted", providerType: "rate_limit",
-                requestID: "request-123", retryAfter: 12))
+            let failure = try XCTUnwrap(error.http)
+            XCTAssertEqual(failure.statusCode, 429)
+            XCTAssertEqual(failure.providerCode, "quota_exhausted")
+            XCTAssertEqual(failure.providerType, "rate_limit")
+            XCTAssertEqual(failure.requestID, "request-123")
+            XCTAssertEqual(failure.retryAfter, 12)
+            XCTAssertNotNil(failure.retryAt)
             XCTAssertEqual(error.retry, .init(attempt: 1, maximumAttempts: 1, isRetryable: true, safety: .beforeOutput))
             XCTAssertEqual(try JSONDecoder().decode(AgentRuntimeError.self, from: JSONEncoder().encode(error)), error)
         }
