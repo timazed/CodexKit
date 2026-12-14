@@ -65,7 +65,7 @@ struct CodexResponsesRequestFactory: Sendable {
         isCompaction: Bool = false
     ) throws -> URLRequest {
         let requestBody = ResponsesRequestBody(
-            model: model, reasoning: reasoning, instructions: instructions, text: text,
+            model: model, reasoning: reasoning?.resolved(for: model), instructions: instructions, text: text,
             input: CodexResponsesImageDetail.normalize(input, supportsOriginal: supportsImageDetailOriginal
                 ?? CodexModel(rawValue: model).info?.supportsImageDetailOriginal ?? false),
             tools: tools, toolChoice: toolChoice, parallelToolCalls: parallelToolCalls,
