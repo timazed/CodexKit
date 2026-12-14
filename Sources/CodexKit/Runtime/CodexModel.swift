@@ -35,6 +35,7 @@ public struct CodexModel: RawRepresentable, Codable, Hashable, Sendable, Identif
 public enum CodexModelInputModality: String, Codable, Hashable, Sendable {
     case text
     case image
+    case audio
 }
 
 /// The catalog-level availability classification for a known Codex model.
@@ -118,6 +119,7 @@ public struct CodexModelInfo: Codable, Hashable, Sendable, Identifiable {
 }
 
 public extension CodexModel {
+    static let gpt63Astra = CodexModel(rawValue: "gpt-6.3-astra")
     static let gpt62Sol = CodexModel(rawValue: "gpt-6.2-sol")
     static let gpt62Astra = CodexModel(rawValue: "gpt-6.2-astra")
     static let gpt6Astra = CodexModel(rawValue: "gpt-6-astra")
@@ -134,6 +136,13 @@ public extension CodexModel {
 
     /// Models described by this CodexKit release, including internal entries.
     static let catalog: [CodexModelInfo] = [
+        CodexModelInfo(
+            model: .gpt63Astra, displayName: "GPT-6.3-Astra",
+            summary: "Our most capable and intuitive model.", defaultReasoningEffort: .low,
+            supportedReasoningEfforts: [.low, .medium, .high, .extraHigh, .max, .ultra, .persistent],
+            contextWindowTokenCount: 272_000, inputModalities: [.text, .image, .audio],
+            supportsImageDetailOriginal: true
+        ),
         CodexModelInfo(
             model: .gpt62Sol,
             displayName: "GPT-6.2-Sol",
@@ -275,6 +284,7 @@ public extension CodexModel {
     /// Hidden identifiers remain available in `catalog`; obsolete models are omitted.
     static var userFacingModels: [CodexModel] {
         [
+            .gpt63Astra,
             .gpt62Sol,
             .gpt62Astra,
             .gpt6Astra,

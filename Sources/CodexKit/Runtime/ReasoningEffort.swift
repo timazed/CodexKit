@@ -9,6 +9,7 @@ public enum ReasoningEffort: RawRepresentable, Codable, CaseIterable, Hashable, 
     case extraHigh
     case max
     case ultra
+    case persistent
     case custom(String)
 
     public static let allCases: [ReasoningEffort] = [
@@ -20,6 +21,7 @@ public enum ReasoningEffort: RawRepresentable, Codable, CaseIterable, Hashable, 
         .extraHigh,
         .max,
         .ultra,
+        .persistent,
     ]
 
     public init?(rawValue: String) {
@@ -42,6 +44,8 @@ public enum ReasoningEffort: RawRepresentable, Codable, CaseIterable, Hashable, 
             self = .extraHigh
         case "max":
             self = .max
+        case "persistent":
+            self = .persistent
         case "ultra":
             self = .ultra
         default:
@@ -65,6 +69,8 @@ public enum ReasoningEffort: RawRepresentable, Codable, CaseIterable, Hashable, 
             "xhigh"
         case .max:
             "max"
+        case .persistent:
+            "persistent"
         case .ultra:
             "ultra"
         case let .custom(value):
@@ -74,6 +80,8 @@ public enum ReasoningEffort: RawRepresentable, Codable, CaseIterable, Hashable, 
 
     var apiValue: String {
         switch self {
+        case .persistent:
+            "disabled"
         case .ultra:
             // Codex uses Ultra to opt into proactive delegation, while the
             // inference backend continues to accept the `max` effort value.
