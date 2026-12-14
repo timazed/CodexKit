@@ -132,6 +132,7 @@ private extension ReasoningEffort {
         case .extraHigh: "Think Extra High"
         case .max: "Think Max"
         case .ultra: "Think Ultra"
+        case .persistent: "Persistent"
         case let .custom(value): "Think \(value)"
         }
     }
@@ -146,6 +147,7 @@ private extension ReasoningEffort {
         case .extraHigh: "Extra-high reasoning for complex planning and review."
         case .max: "Maximum reasoning depth for the hardest problems."
         case .ultra: "Maximum reasoning; delegation requires a multi-agent host."
+        case .persistent: "Use the model’s persistent inference setting; app execution limits still apply."
         case .custom: "Use a model-defined reasoning effort."
         }
     }
@@ -160,6 +162,7 @@ private extension ReasoningEffort {
         case .extraHigh: "sparkles"
         case .max: "gauge.with.dots.needle.100percent"
         case .ultra: "point.3.connected.trianglepath.dotted"
+        case .persistent: "infinity"
         case .custom: "slider.horizontal.3"
         }
     }
