@@ -7,6 +7,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
     // Keep upstream data independent of the Swift catalog to detect metadata drift.
     private let upstreamCatalog = #"""
     {"models":[
+        {"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","description":"Our most capable and intuitive model.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low","description":"Fast responses with lighter reasoning"},{"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},{"effort":"high","description":"Greater reasoning depth for complex problems"},{"effort":"xhigh","description":"Extra high reasoning depth for complex problems"},{"effort":"max","description":"Maximum reasoning depth for the hardest problems"},{"effort":"ultra","description":"Maximum reasoning with automatic task delegation"},{"effort":"persistent","description":"Keep working on long-running tasks"}],"context_window":272000,"input_modalities":["text","image","audio"],"visibility":"list","supports_image_detail_original":true},
         {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","description":"Fast, go-to model for coding and everyday work.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low","description":"Fast responses with lighter reasoning"},{"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},{"effort":"high","description":"Greater reasoning depth for complex problems"},{"effort":"xhigh","description":"Extra high reasoning depth for complex problems"},{"effort":"max","description":"Maximum reasoning depth for the hardest problems"},{"effort":"ultra","description":"Maximum reasoning with automatic task delegation"}],"context_window":500000,"input_modalities":["text","image"],"visibility":"list","supports_image_detail_original":true},
         {"slug":"gpt-6.2-astra","display_name":"GPT-6.2-Astra","description":"Our most capable model for complex coding and professional work.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low","description":"Fast responses with lighter reasoning"},{"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},{"effort":"high","description":"Greater reasoning depth for complex problems"},{"effort":"xhigh","description":"Extra high reasoning depth for complex problems"},{"effort":"max","description":"Maximum reasoning depth for the hardest problems"},{"effort":"ultra","description":"Maximum reasoning with automatic task delegation"}],"context_window":272000,"input_modalities":["text","image"],"visibility":"list","supports_image_detail_original":true},
         {"slug":"gpt-6-astra","display_name":"GPT-6-Astra","description":"Frontier intelligence for the most demanding work.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"},{"effort":"ultra"}],"context_window":272000,"input_modalities":["text","image"],"visibility":"list","supports_image_detail_original":true},
@@ -56,7 +57,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
         let session = ChatGPTSession(accessToken: "test-token", refreshToken: "test-refresh",
             account: .init(id: "test-account", email: "test@example.com", plan: .plus))
         let thread = AgentThread(id: "test")
-        for model in [CodexModel.gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
+        for model in [CodexModel.gpt63Astra, .gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
             let info = try XCTUnwrap(model.info)
             var request = Request(text: "Hello")
             request.modelOverride = .init(model: model)
@@ -87,7 +88,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
         let input: [JSONValue] = [.object(["type": .string("message"), "role": .string("user"),
             "content": .array([.object(["type": .string("input_image"),
                 "image_url": .string("data:image/png;base64,AQID"), "detail": .string("original")])])])]
-        for model in [CodexModel.gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
+        for model in [CodexModel.gpt63Astra, .gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
             let info = try XCTUnwrap(model.info)
             let encoded = try JSONEncoder().encode(model)
             XCTAssertEqual(try JSONDecoder().decode(CodexModel.self, from: encoded), model)
@@ -98,7 +99,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
                 let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(request.httpBody))
                 XCTAssertEqual(body.objectValue?["model"], .string(model.rawValue))
                 XCTAssertEqual(body.objectValue?["reasoning"]?.objectValue?["effort"],
-                               .string(effort == .ultra ? "max" : effort.rawValue))
+                               .string(model == .gpt63Astra && effort == .ultra ? "xhigh" : effort.apiValue))
                 XCTAssertEqual(body.objectValue?["input"]?.arrayValue?.first?.objectValue?["content"]?
                     .arrayValue?.first?.objectValue?["detail"], .string("original"))
             }

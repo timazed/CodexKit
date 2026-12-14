@@ -407,6 +407,8 @@ private extension ThreadDetailView {
             "Think Extra High"
         case .max:
             "Think Max"
+        case .persistent:
+            "Persistent"
         case .ultra:
             "Think Ultra"
         case let .custom(value):
@@ -430,6 +432,8 @@ private extension ThreadDetailView {
             "sparkles"
         case .max:
             "gauge.with.dots.needle.100percent"
+        case .persistent:
+            "infinity"
         case .ultra:
             "point.3.connected.trianglepath.dotted"
         case .custom:
