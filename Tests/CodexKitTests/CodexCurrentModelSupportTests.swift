@@ -57,7 +57,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
         let session = ChatGPTSession(accessToken: "test-token", refreshToken: "test-refresh",
             account: .init(id: "test-account", email: "test@example.com", plan: .plus))
         let thread = AgentThread(id: "test")
-        for model in [CodexModel.gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
+        for model in [CodexModel.gpt63Astra, .gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
             let info = try XCTUnwrap(model.info)
             var request = Request(text: "Hello")
             request.modelOverride = .init(model: model)
@@ -88,7 +88,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
         let input: [JSONValue] = [.object(["type": .string("message"), "role": .string("user"),
             "content": .array([.object(["type": .string("input_image"),
                 "image_url": .string("data:image/png;base64,AQID"), "detail": .string("original")])])])]
-        for model in [CodexModel.gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
+        for model in [CodexModel.gpt63Astra, .gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt61Terra, .gpt6Sol, .gpt6Luna, .daybreakBlueLatest, .daybreakRedLatest] {
             let info = try XCTUnwrap(model.info)
             let encoded = try JSONEncoder().encode(model)
             XCTAssertEqual(try JSONDecoder().decode(CodexModel.self, from: encoded), model)
@@ -99,7 +99,7 @@ final class CodexCurrentModelSupportTests: XCTestCase {
                 let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(request.httpBody))
                 XCTAssertEqual(body.objectValue?["model"], .string(model.rawValue))
                 XCTAssertEqual(body.objectValue?["reasoning"]?.objectValue?["effort"],
-                               .string(effort == .ultra ? "max" : effort.rawValue))
+                               .string(effort.apiValue))
                 XCTAssertEqual(body.objectValue?["input"]?.arrayValue?.first?.objectValue?["content"]?
                     .arrayValue?.first?.objectValue?["detail"], .string("original"))
             }
