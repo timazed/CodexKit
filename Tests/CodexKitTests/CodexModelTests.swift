@@ -6,6 +6,7 @@ final class CodexModelTests: XCTestCase {
         XCTAssertEqual(
             CodexModel.knownModels,
             [
+                .gpt63Astra,
                 .gpt62Sol,
                 .gpt62Astra,
                 .gpt6Astra,
@@ -32,6 +33,7 @@ final class CodexModelTests: XCTestCase {
         XCTAssertEqual(
             CodexModel.userFacingModels,
             [
+                .gpt63Astra,
                 .gpt62Sol,
                 .gpt62Astra,
                 .gpt6Astra,
