@@ -23,7 +23,9 @@ struct CodexResponsesCompactionTransport {
                 return (checkpoint, input)
             } catch {
                 try Task.checkCancellation()
-                guard attempt < attempts else { throw error }
+                guard attempt < attempts else {
+                    throw (error as? AgentRuntimeError)?.withTerminalRateLimitGuidance() ?? error
+                }
                 if let failure = (error as? AgentRuntimeError)?.http,
                    failure.providerCode == "context_length_exceeded",
                    let status = HTTPStatusCode(rawValue: failure.statusCode),
