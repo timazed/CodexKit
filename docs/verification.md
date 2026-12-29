@@ -68,6 +68,14 @@ CODEXKIT_RUN_LIVE_TESTS=1 CODEXKIT_LIVE_OUTPUT_REPLAY=1 \
   swift test --filter LiveProviderTests.testLiveOutputTokenReplay
 ```
 
+For a file-backed local Codex login on macOS, use the following alternative only when the owner has explicitly authorized the two requests and the selected Codex home uses standard ChatGPT file storage without additional workspace restrictions. The read-only adapter never refreshes the login.
+
+```sh
+CODEXKIT_RUN_LIVE_TESTS=1 CODEXKIT_LIVE_OUTPUT_REPLAY=1 \
+  CODEXKIT_LIVE_REPLAY_FILE_HOME="${CODEX_HOME:-$HOME/.codex}" \
+  swift test --filter LiveProviderTests.testLiveOutputTokenReplay
+```
+
 The first request enables output token replay and checks for nonempty ciphertext on the assistant message. The second uses a fresh backend with default settings and a serialized round trip of the provider context. It checks that the original item survives and the model repeats a random marker. This verifies request acceptance and continuity. The client cannot tell how the server used the tokens internally. A skipped test gives no evidence of provider support.
 
 The plain completion test sends a small plain request and a structured request with an in-memory transcript. The image test uses a generated red PNG and a random marker, then compacts remotely, reopens a temporary SQLite/Realm store, and asks the model to recall the marker and color. It exercises client-managed and server-managed state with each adapter. Passing requires retaining context; the later prompt/schema does not reveal the marker or color. Temporary database files are removed after the test. Tools, web search, and image generation remain disabled. Requests have one model pass and a 60-second runtime deadline; compact requests use a 45-second timeout. The image test permits up to 8 MiB per response.
