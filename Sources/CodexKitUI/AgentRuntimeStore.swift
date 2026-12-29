@@ -219,6 +219,8 @@ public final class AgentRuntimeStore {
                 reasoningUpdates.flush()
             }
         }
+        var lastSummaryItem: String?
+        var pendingBreak = false
         for try await event in stream {
             guard accountGeneration == account else { continue }
             switch event {
@@ -236,14 +238,18 @@ public final class AgentRuntimeStore {
 
             case let .progress(progress):
                 if activeThreadID == threadID {
-                    if case let .reasoningSummaryDelta(_, _, delta) = progress.content, !delta.isEmpty {
-                        reasoningUpdates.append(delta) { [weak self] text in
+                    if case let .reasoningSummaryDelta(id, _, delta) = progress.content, !delta.isEmpty {
+                        let separate = lastSummaryItem != nil && (pendingBreak || lastSummaryItem != id)
+                        pendingBreak = false
+                        lastSummaryItem = id
+                        reasoningUpdates.append(separate ? "\n\n" + delta : delta) { [weak self] text in
                             guard let self, accountGeneration == account, activeThreadID == threadID else { return }
                             reasoningSummary = String((reasoningSummary + text).suffix(8_000))
                             latestProgress = progress
                         }
                     } else {
                         reasoningUpdates.flush()
+                        if case .reasoningSummarySectionBreak = progress.content { pendingBreak = true }
                         latestProgress = progress
                     }
                 }

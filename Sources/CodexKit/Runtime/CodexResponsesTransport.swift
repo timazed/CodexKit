@@ -73,6 +73,10 @@ struct CodexResponsesRequestFactory: Sendable {
             store: false, stream: true, include: include, promptCacheKey: promptCacheKey
         )
 
+        if reasoning?.summary != nil, configuration.usesSequentialCutoff {
+            requestBody.streamOptions = ["reasoning_summary_delivery": "sequential_cutoff"]
+        }
+
         var request = URLRequest(url: configuration.baseURL.appendingPathComponent("responses"))
         request.httpMethod = HTTPMethod.post.rawValue
         request.timeoutInterval = configuration.streamIdleTimeout

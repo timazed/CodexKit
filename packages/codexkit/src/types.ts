@@ -23,6 +23,9 @@ export type ProgressEvent =
   | { readonly type: "response.created"; readonly responseId: string }
   | { readonly type: "response.output_text.delta"; readonly delta: string;
       readonly itemId?: string; readonly contentIndex?: number }
+  | { readonly type: "response.reasoning_summary_part.added"; readonly itemId: string; readonly summaryIndex: number }
+  | { readonly type: "response.reasoning_summary_text.done"; readonly text: string;
+      readonly itemId: string; readonly summaryIndex: number }
   | { readonly type: "response.reasoning_summary_text.delta"; readonly delta: string;
       readonly itemId?: string; readonly summaryIndex?: number };
 

@@ -153,10 +153,38 @@ provider supplies them. It is optional, persists across all storage adapters,
 and preserves unknown future phase strings. Existing `assistantMessageDelta`
 events remain answer-text events; reasoning summaries are separate.
 
-Enable provider reasoning summaries with
-`CodexResponsesBackendConfiguration(enableReasoningSummaries: true)`. The
-backend requests `reasoning.summary = "auto"`; events depend on what the model
-actually supplies. Raw private reasoning is not exposed.
+### Reasoning summary sections
+
+Summaries are off by default. Enable them when configuring the Responses backend.
+
+```swift
+var configuration = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
+// Set this to false before creating the backend to use legacy partial deltas.
+configuration.enableConcurrentReasoningSummaries = true
+let backend = CodexResponsesBackend(configuration: configuration)
+```
+
+On the standard ChatGPT Codex and OpenAI Responses routes, enabling summaries
+requests `reasoning.summary = "auto"` and defaults to
+`stream_options.reasoning_summary_delivery = "sequential_cutoff"`. The provider
+can produce summaries concurrently with generation. The SDK displays each
+completed section once while its reasoning item is active. It ignores partial
+text and late completions in this mode. A discovered model with
+`supports_reasoning_summary_parameter: false` receives neither setting.
+
+Consume `AgentTurnProgress.content` separately from answer text. The first
+completed section arrives as `.reasoningSummaryDelta(itemID:summaryIndex:delta:)`.
+Subsequent sections emit `.reasoningSummarySectionBreak(itemID:summaryIndex:)`
+just before the text. Group by item ID and section index. CodexKitUI inserts a
+blank line between sections. Update exhaustive switches over `AgentProgress`
+to handle the new case.
+
+Custom endpoints and configurations with concurrent delivery disabled use
+legacy streaming. Each `response.reasoning_summary_part.added` signals a
+section start, which may include index zero. Text can arrive in several
+deltas. The SDK ignores the matching text-done event in this mode. Choose
+legacy streaming for endpoints that only emit partial text. Models can omit
+summaries entirely. These events expose provider summaries only.
 
 `CodexKitUI.AgentRuntimeStore` exposes `latestProgress` and `rateLimits`, and
 provides `steer(_:)` and `interrupt()` helpers for the selected thread.

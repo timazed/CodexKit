@@ -24,6 +24,8 @@ export class ResponseConsumer {
   private previousData: string | undefined;
   private readonly completedItems = new Map<number, JsonObject>();
   private completedItemBytes = 0;
+  private activeReasoningId: string | undefined;
+  private lastSummaryIndex = -1;
   private outcome: ProviderOutcome = "unknown";
 
   constructor(private readonly request: ValidatedRequest, private readonly limits: ExecutionLimits) {}
@@ -68,7 +70,11 @@ export class ResponseConsumer {
     if (value.type === "response.output_item.added" || value.type === "response.output_item.done") {
       if (!isObject(value.item)) fail("invalid_response");
       this.assertItemType(value.item);
-      if (value.type === "response.output_item.done") {
+      if (value.type === "response.output_item.added") {
+        this.activeReasoningId = value.item.type === "reasoning" ? identifier(value.item.id) : undefined;
+        this.lastSummaryIndex = -1;
+      } else {
+        if (value.item.id === this.activeReasoningId) this.activeReasoningId = undefined;
         const index = value.output_index;
         if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0) fail("invalid_response");
         const previous = this.completedItems.get(index);
@@ -80,9 +86,25 @@ export class ResponseConsumer {
         }
       }
     }
+    if (value.type === "response.reasoning_summary_text.done" || value.type === "response.reasoning_summary_part.added") {
+      const done = value.type === "response.reasoning_summary_text.done";
+      if (done !== this.request.sequentialCutoff) return {};
+      const summaryIndex = value.summary_index;
+      const itemId = !done && value.item_id === undefined ? this.activeReasoningId : identifier(value.item_id);
+      if (!itemId || typeof summaryIndex !== "number" || !Number.isSafeInteger(summaryIndex) || summaryIndex < 0) return {};
+      if (value.type === "response.reasoning_summary_part.added") {
+        return { progress: { type: value.type, itemId, summaryIndex } };
+      }
+      if (itemId !== this.activeReasoningId || summaryIndex <= this.lastSummaryIndex ||
+          typeof value.text !== "string" || !value.text.length) return {};
+      this.lastSummaryIndex = summaryIndex;
+      return { progress: { type: value.type, text: value.text, itemId, summaryIndex } };
+    }
+    if (value.type === "response.reasoning_summary_text.delta" && this.request.sequentialCutoff) return {};
     if (value.type === "response.output_text.delta" || value.type === "response.reasoning_summary_text.delta") {
       if (typeof value.delta !== "string") fail("invalid_response");
-      const itemId = value.item_id === undefined ? undefined : identifier(value.item_id);
+      const itemId = value.item_id === undefined && value.type === "response.reasoning_summary_text.delta"
+        ? this.activeReasoningId : identifier(value.item_id);
       if (value.item_id !== undefined && !itemId) fail("invalid_response");
       const indexName = value.type === "response.output_text.delta" ? "content_index" : "summary_index";
       const index = value[indexName];

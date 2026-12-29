@@ -168,3 +168,44 @@ test('event, stream, output, and retained item limits are enforced', async () =>
 test('no output after terminal completion can replace the completed result', async () => {
   assert.equal((await harness([complete('final'), { type: 'response.failed' }]).run()).outputText, 'final');
 });
+
+test('sequential cutoff publishes only completed sections for the active reasoning item', async () => {
+  const { prepared, requestBody } = require('./helpers.cjs');
+  const preparedRequest = prepared(requestBody({ stream_options: { reasoning_summary_delivery: 'sequential_cutoff' } }));
+  const seen = [];
+  const done = { type: 'response.reasoning_summary_text.done', item_id: 'r', summary_index: 0, text: 'first' };
+  const { run, calls } = harness([
+    done,
+    { type: 'response.output_item.added', item: { type: 'reasoning', id: 'r' } },
+    { type: 'response.reasoning_summary_part.added', item_id: 'r', summary_index: 0 },
+    { type: 'response.reasoning_summary_text.delta', item_id: 'r', summary_index: 0, delta: 'partial' },
+    { ...done, item_id: 'wrong' },
+    done, done, { ...done, summary_index: 1, text: 'second' },
+    { type: 'response.output_item.done', output_index: 0, item: { type: 'reasoning', id: 'r' } },
+    { ...done, summary_index: 2, text: 'late' },
+    complete('Answer'),
+  ]);
+  const result = await run({ preparedRequest, onProgress: event => { seen.push(event); } });
+  assert.equal(result.outputText, 'Answer');
+  assert.deepEqual(Buffer.from(calls[0].body), Buffer.from(preparedRequest.body));
+  assert.deepEqual(seen, [
+    { type: done.type, itemId: 'r', summaryIndex: 0, text: 'first' },
+    { type: done.type, itemId: 'r', summaryIndex: 1, text: 'second' },
+  ]);
+});
+
+test('legacy summary boundaries and partial text share the reasoning item ID', async () => {
+  const seen = [];
+  const { run } = harness([
+    { type: 'response.output_item.added', item: { type: 'reasoning', id: 'r' } },
+    { type: 'response.reasoning_summary_part.added', summary_index: 1 },
+    { type: 'response.reasoning_summary_text.delta', delta: 'part', summary_index: 1 },
+    { type: 'response.reasoning_summary_text.done', item_id: 'r', summary_index: 1, text: 'part' },
+    complete('Answer'),
+  ]);
+  await run({ onProgress: event => { seen.push(event); } });
+  assert.deepEqual(seen, [
+    { type: 'response.reasoning_summary_part.added', itemId: 'r', summaryIndex: 1 },
+    { type: 'response.reasoning_summary_text.delta', itemId: 'r', summaryIndex: 1, delta: 'part' },
+  ]);
+});

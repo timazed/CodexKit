@@ -7,6 +7,10 @@ extension CodexResponsesTurnRunner {
     ) async throws -> StreamEventResult {
         switch event.kind {
         case let .progress(progress):
+            if case let .done(id, index, _) = event.summaryEvent, index > 0 {
+                try await continuation.yield(.progress(.init(threadID: threadID, turnID: turnID,
+                    content: .reasoningSummarySectionBreak(itemID: id, summaryIndex: index))))
+            }
             if case let .messageStarted(id, phase) = progress, let phase {
                 if request.usesOutputRouting == true, let previous = state.outputPhases[id], previous != phase {
                     throw AgentOutputError.protocolViolation("Output message changed its declared phase.")

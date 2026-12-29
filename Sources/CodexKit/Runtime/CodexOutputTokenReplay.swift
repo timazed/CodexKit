@@ -7,18 +7,7 @@ struct CodexOutputTokenReplay {
     private let supportsReplay: Bool
 
     init(configuration: CodexResponsesBackendConfiguration) {
-        let url = configuration.baseURL
-        let route = (url.host?.lowercased(), url.path)
-        let knownRoute: Bool
-        switch route {
-        case ("chatgpt.com", "/backend-api/codex"), ("api.openai.com", "/v1"):
-            knownRoute = true
-        default:
-            knownRoute = false
-        }
-        supportsReplay = knownRoute && url.scheme?.lowercased() == "https" &&
-            (url.port == nil || url.port == 443) && url.user == nil && url.password == nil &&
-            url.query == nil && url.fragment == nil
+        supportsReplay = configuration.isStandardOpenAIRoute
         include = supportsReplay && configuration.enableOutputTokenReplay
             ? [.encryptedReasoning, .encryptedOutput] : [.encryptedReasoning]
     }
@@ -41,5 +30,22 @@ struct CodexOutputTokenReplay {
         }
         object.removeValue(forKey: "encrypted_function_args")
         return .object(object)
+    }
+}
+
+extension CodexResponsesBackendConfiguration {
+    var isStandardOpenAIRoute: Bool {
+        let url = baseURL
+        let route = (url.host?.lowercased(), url.path)
+        let knownRoute: Bool
+        switch route {
+        case ("chatgpt.com", "/backend-api/codex"), ("api.openai.com", "/v1"):
+            knownRoute = true
+        default:
+            knownRoute = false
+        }
+        return knownRoute && url.scheme?.lowercased() == "https" &&
+            (url.port == nil || url.port == 443) && url.user == nil && url.password == nil &&
+            url.query == nil && url.fragment == nil
     }
 }

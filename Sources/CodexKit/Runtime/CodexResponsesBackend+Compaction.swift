@@ -40,7 +40,8 @@ extension CodexResponsesBackend: AgentBackendContextCompacting {
         }
         let input = try await CodexResponsesImageAvailability.prepare(restored,
             checker: configuration.imageAvailabilityChecker)
-        let factory = CodexResponsesRequestFactory(configuration: configuration, encoder: encoder,
+        let factory = CodexResponsesRequestFactory(
+            configuration: samplingConfiguration(for: settings.model, session: session), encoder: encoder,
             supportsImageDetailOriginal: supportsImageDetailOriginal(for: settings.model, session: session))
         logger.info(.compaction, "Starting streamed remote context compaction.",
             metadata: ["thread_id": thread.id, "history_count": "\(effectiveHistory.count)"])

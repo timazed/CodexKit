@@ -3,6 +3,8 @@
 enum ResponsesEventType: String {
     case rateLimits = "codex.rate_limits"
     case outputItemAdded = "response.output_item.added"
+    case reasoningSummaryPartAdded = "response.reasoning_summary_part.added"
+    case reasoningSummaryTextDone = "response.reasoning_summary_text.done"
     case reasoningSummaryTextDelta = "response.reasoning_summary_text.delta"
     case webSearchInProgress = "response.web_search_call.in_progress"
     case webSearchSearching = "response.web_search_call.searching"

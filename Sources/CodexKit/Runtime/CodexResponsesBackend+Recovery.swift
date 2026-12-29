@@ -12,7 +12,8 @@ public struct AgentStructuredRecoveryAdapter: Sendable {
 
     func prepare(thread: AgentThread, request: Request, instructions: String,
                  format: AgentStructuredOutputFormat, session: ChatGPTSession) async throws -> AgentRecoveryPreparedRequest {
-        let config = backend.configuration
+        let settings = thread.configuration ?? backend.configuration.defaultThreadConfiguration
+        let config = await backend.samplingConfiguration(for: settings.model, session: session)
         guard let scheme = config.baseURL.scheme, let host = config.baseURL.host,
               scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)),
               config.baseURL.user == nil, config.baseURL.password == nil,
@@ -32,7 +33,7 @@ public struct AgentStructuredRecoveryAdapter: Sendable {
             items.append(.userMessage(request.userMessage(in: thread.id)))
         }
         let wire = try CodexResponsesRequestFactory(configuration: config, encoder: JSONEncoder()).buildURLRequest(
-            threadConfiguration: thread.configuration ?? config.defaultThreadConfiguration, instructions: instructions,
+            threadConfiguration: settings, instructions: instructions,
             responseContract: .init(format: format, deliveryMode: .oneShot), threadID: thread.id,
             items: items, tools: [], session: session, recoveryMode: true)
         guard let body = wire.httpBody else { throw AgentRecoveryError.stateInvalid }

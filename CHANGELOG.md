@@ -8,6 +8,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Added
 
+- Support reasoning summary section boundaries and concurrent summary delivery on standard OpenAI routes. Summaries remain opt-in. Handle `reasoningSummarySectionBreak` in exhaustive `AgentProgress` switches.
 - Add experimental encrypted output token replay to the Swift Responses backend. Set `enableOutputTokenReplay` to `true` to opt in. Existing configurations keep requesting reasoning ciphertext only.
 
 ## [2.6.0] - 2026-12-29
