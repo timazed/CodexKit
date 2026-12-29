@@ -13,10 +13,14 @@ def validate_results(needs):
     extended = needs["plan"].get("outputs", {}).get("extended")
     if extended not in ("true", "false"):
         raise ValueError("Missing or invalid verification mode")
+    mismatches = []
     for name in CORE_JOBS + EXTENDED_JOBS:
         expected = "success" if name in CORE_JOBS or extended == "true" else "skipped"
-        if needs.get(name, {}).get("result") != expected:
-            raise ValueError(f"{name} must be {expected}")
+        result = needs.get(name, {}).get("result") or "missing"
+        if result != expected:
+            mismatches.append(f"{name} was {result} (expected {expected})")
+    if mismatches:
+        raise ValueError(", ".join(mismatches))
 
 
 if __name__ == "__main__":

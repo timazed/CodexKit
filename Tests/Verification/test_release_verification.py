@@ -262,6 +262,14 @@ class VerificationGateTests(unittest.TestCase):
         for extended in (False, True):
             ci_gate.validate_results(self.results(extended))
 
+    def test_gate_reports_all_incomplete_jobs(self):
+        needs = self.results(True)
+        needs["sdk"]["result"] = "cancelled"
+        needs["build-minimum-simulator"]["result"] = "cancelled"
+        needs["minimum-simulator"]["result"] = "skipped"
+        with self.assertRaisesRegex(ValueError, "sdk was cancelled.*build-minimum-simulator was cancelled.*minimum-simulator was skipped"):
+            ci_gate.validate_results(needs)
+
     def test_selected_jobs_cannot_fail_cancel_or_skip(self):
         for extended in (False, True):
             required = ("plan",) + ci_gate.CORE_JOBS + (ci_gate.EXTENDED_JOBS if extended else ())
