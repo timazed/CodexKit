@@ -45,6 +45,7 @@ struct CodexResponsesTurnRunner {
         pendingToolResults: PendingToolResults,
         supportsImageDetailOriginal: Bool? = nil,
         control: CodexTurnControl = CodexTurnControl(),
+        catalogObserver: @escaping @Sendable (HTTPURLResponse) async -> Void = { _ in },
         rateLimitObserver: @escaping @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in },
         streamReady: @escaping @Sendable () async -> Void = {},
         continuation: AgentEventChannel<AgentBackendEvent>
@@ -62,6 +63,7 @@ struct CodexResponsesTurnRunner {
             logger: logger,
             maximumBufferedEvents: configuration.maximumBufferedEvents,
             responseBudget: CodexResponseBudget(maximumBytes: configuration.maximumResponseBytes),
+            catalogObserver: catalogObserver,
             rateLimitObserver: rateLimitObserver
         )
         self.toolOutputAdapter = CodexResponsesToolOutputAdapter(urlSession: urlSession)

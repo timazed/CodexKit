@@ -255,6 +255,7 @@ public actor CodexResponsesBackend: AgentBackend {
             responseContract = nil
         }
         catalogAccountID = session.binding.cacheKey
+        let model = thread.configuration?.model ?? configuration.model
         return CodexResponsesTurnSession(
             configuration: configuration,
             logger: logger,
@@ -270,8 +271,10 @@ public actor CodexResponsesBackend: AgentBackend {
             tools: tools,
             session: session,
             rateLimitStore: rateLimitStore,
-            supportsImageDetailOriginal: supportsImageDetailOriginal(
-                for: thread.configuration?.model ?? configuration.model, session: session)
+            catalogObserver: { response in
+                await self.observeCatalogHint(response, model: model, cacheKey: session.binding.cacheKey)
+            },
+            supportsImageDetailOriginal: supportsImageDetailOriginal(for: model, session: session)
         ).stream
     }
 
@@ -348,6 +351,7 @@ private struct CodexResponsesTurnSession {
         tools: [ToolDefinition],
         session: ChatGPTSession,
         rateLimitStore: CodexRateLimitStore,
+        catalogObserver: @escaping @Sendable (HTTPURLResponse) async -> Void,
         supportsImageDetailOriginal: Bool
     ) {
         let pendingToolResults = PendingToolResults()
@@ -377,6 +381,7 @@ private struct CodexResponsesTurnSession {
                 pendingToolResults: pendingToolResults,
                 supportsImageDetailOriginal: supportsImageDetailOriginal,
                 control: control,
+                catalogObserver: catalogObserver,
                 rateLimitObserver: { snapshots in
                     await rateLimitStore.update(snapshots, accountID: session.binding.cacheKey)
                 },

@@ -140,6 +140,7 @@ struct CodexResponsesEventStreamClient: Sendable {
     let logger: AgentLogger
     var maximumBufferedEvents = 64
     var responseBudget: CodexResponseBudget?
+    var catalogObserver: @Sendable (HTTPURLResponse) async -> Void = { _ in }
     var rateLimitObserver: @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in }
     var httpErrorPrefix = "responses"
     enum ErrorEventPolicy: Sendable { case recognizedResponsesErrors, allImageErrors }
@@ -186,6 +187,9 @@ struct CodexResponsesEventStreamClient: Sendable {
             )
         }
 
+        if (200 ..< 300).contains(httpResponse.statusCode) {
+            await catalogObserver(httpResponse)
+        }
         let rateLimits = CodexRateLimitParser.headers(httpResponse)
         if !rateLimits.isEmpty { await rateLimitObserver(rateLimits) }
 

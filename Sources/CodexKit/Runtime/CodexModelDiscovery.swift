@@ -95,8 +95,10 @@ extension AgentRuntime {
 
 struct CodexModelCacheEntry: Sendable {
     let models: [CodexAvailableModel]
-    let fetchedAt: Date
+    var fetchedAt: Date
     let etag: String?
+    let modelETags: [String: String]
+    var needsRefresh = false
 }
 
 extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateLimitProviding {
@@ -106,7 +108,7 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
         let cacheKey = session.binding.cacheKey
         catalogAccountID = cacheKey
         let cached = modelCatalogs[cacheKey]
-        let fresh = cached.map { Date().timeIntervalSince($0.fetchedAt) < 300 } ?? false
+        let fresh = cached.map { !$0.needsRefresh && Date().timeIntervalSince($0.fetchedAt) < 300 } ?? false
         if case .cachedOnly = policy { return cachedSnapshot(cached, stale: !fresh) }
         if case .preferCached = policy, fresh { return cachedSnapshot(cached, stale: false) }
         do {
@@ -126,7 +128,9 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
             }
             await rateLimitStore.update(CodexRateLimitParser.headers(response), accountID: cacheKey)
             if response.statusCode == 304, let cached {
-                let updated = CodexModelCacheEntry(models: cached.models, fetchedAt: Date(), etag: cached.etag)
+                var updated = cached
+                updated.fetchedAt = Date()
+                updated.needsRefresh = false
                 modelCatalogs[cacheKey] = updated
                 return cachedSnapshot(updated, stale: false)
             }
@@ -146,9 +150,9 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
                 }
                 data.append(byte)
             }
-            let models = try Self.decodeModels(data)
+            let (models, tags) = try Self.decodeCatalog(data)
             let entry = CodexModelCacheEntry(models: models, fetchedAt: Date(),
-                                            etag: response.value(forHTTPHeaderField: "ETag"))
+                                            etag: response.value(forHTTPHeaderField: "ETag"), modelETags: tags)
             modelCatalogs[cacheKey] = entry
             return .init(models: models, source: .remote, fetchedAt: entry.fetchedAt, isStale: false)
         } catch {
@@ -169,16 +173,22 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
     }
 
     static func decodeModels(_ data: Data) throws -> [CodexAvailableModel] {
+        try decodeCatalog(data).models
+    }
+
+    private static func decodeCatalog(_ data: Data) throws -> (models: [CodexAvailableModel], tags: [String: String]) {
         let value = try JSONDecoder().decode(JSONValue.self, from: data)
         guard let models = value.objectValue?["models"]?.arrayValue else {
             throw AgentRuntimeError(code: .modelsInvalidCatalog, message: "Model catalog has no models array.")
         }
+        var tags: [String: String] = [:]
         var seen: Set<String> = []
         var catalog: [CodexAvailableModel] = []
         catalog.reserveCapacity(models.count)
         for model in models {
             guard let m = model.objectValue, let slug = m["slug"]?.stringValue,
                   !slug.isEmpty, seen.insert(slug).inserted else { continue }
+            tags[slug] = m["model_etag"]?.stringValue
             let identifier = CodexModel(rawValue: slug)
             let known = identifier.info
             let levels: [ReasoningEffort]
@@ -221,7 +231,22 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
                 supportsImageDetailOriginal: m["supports_image_detail_original"] == .bool(true)
             ))
         }
-        return catalog
+        return (catalog, tags)
+    }
+
+    // Defer network work to the next discovery call so inference never waits for /models.
+    func observeCatalogHint(_ response: HTTPURLResponse, model: String, cacheKey: String) {
+        guard var entry = modelCatalogs[cacheKey] else { return }
+        if let tag = response.value(forHTTPHeaderField: "x-models-etag"), !tag.isEmpty {
+            entry.needsRefresh = tag != entry.etag
+            if !entry.needsRefresh { entry.fetchedAt = Date() }
+        } else if let tag = response.value(forHTTPHeaderField: "x-model-etag"), !tag.isEmpty,
+                  entry.models.contains(where: { $0.id == model }), entry.modelETags[model] != tag {
+            entry.needsRefresh = true
+        } else {
+            return
+        }
+        modelCatalogs[cacheKey] = entry
     }
 }
 

@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+### Added
+
+- Use Responses catalog and per-model ETag headers to refresh stale account metadata on the next model lookup.
+
 ## [2.5.0] - 2026-12-14
 
 ### Added

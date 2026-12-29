@@ -179,7 +179,14 @@ The snapshot exposes `source`, `fetchedAt`, and `isStale`. This cache lasts for
 the backend instance's lifetime. Refreshing model metadata also updates its
 context-window lookup for the selected account.
 
-The discovery request's `client_version` defaults to `0.153.0`; override
+Successful Responses requests can signal catalog changes. A matching
+`x-models-etag` renews the account cache. A different value marks it stale.
+When this header is absent, `x-model-etag` is compared only with the requested
+model's discovered `model_etag`. A mismatch or an untagged provider row marks
+the cache stale. A matching row cannot renew the entire catalog. The next
+`.preferCached` lookup revalidates stale data. `.cachedOnly` stays offline.
+
+The discovery request's `client_version` defaults to `0.177.4`; override
 `modelClientVersion` in backend configuration when targeting another server
 compatibility version. Backends without `AgentBackendModelDiscovering` return
 the bundled catalog through the runtime facade.
