@@ -15,12 +15,17 @@ enum CodexResponsesImageDetail {
             default: return item
             }
             guard let content = object[key]?.arrayValue else { return item }
-            object[key] = .array(content.map { value in
+            var changed = false
+            let normalized = content.map { value in
                 guard var image = value.objectValue, image["type"] == ResponsesContentType.inputImage.jsonValue,
                       image["detail"] == .string(AgentImageDetail.original.rawValue) else { return value }
+                changed = true
                 image["detail"] = .string(AgentImageDetail.high.rawValue)
                 return .object(image)
-            })
+            }
+            guard changed else { return item }
+            object.removeValue(forKey: "encrypted_content")
+            object[key] = .array(normalized)
             return .object(object)
         }
     }

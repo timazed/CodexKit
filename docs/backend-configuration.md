@@ -91,9 +91,25 @@ let backend = CodexResponsesBackend(
 )
 ```
 
-CodexKit supports only client-managed response state. It always sends `store: false` with `include: ["reasoning.encrypted_content"]`, preserving opaque reasoning items in local provider context for later turns. Generation and compaction send local input and never chain requests with `previous_response_id`.
+CodexKit supports only client-managed response state. It sends `store: false` and requests `reasoning.encrypted_content` by default, preserving opaque reasoning items in local provider context for later turns. Generation and compaction send local input and never chain requests with `previous_response_id`.
 
 The authenticated Codex endpoint rejects `store: true`, so `.serverManaged` is unavailable. Existing `stateManagement: .clientManaged` calls remain supported; omitting the parameter has the same behavior. See [migration notes](migration.md#client-managed-state-only-alpha29) for legacy server-only contexts and the [endpoint investigation](response-recovery-investigation-2026-09-10.md) for verified limitations.
+
+### Encrypted output token replay (experimental)
+
+To request encrypted copies of sampled assistant messages and tool calls, enable replay when creating the backend.
+
+```swift
+var configuration = CodexResponsesBackendConfiguration()
+configuration.enableOutputTokenReplay = true
+let backend = CodexResponsesBackend(configuration: configuration)
+```
+
+The option defaults to `false`. When enabled, generation and remote compaction add `output.encrypted_content` to `include` on the standard HTTPS routes at `chatgpt.com/backend-api/codex` and `api.openai.com/v1`. Provider support can vary. A missing optional field leaves ordinary text and tool processing unchanged. This option does not retry a turn, execute tools again or expose private reasoning.
+
+Completed output items stay in local provider context and can increase storage and request sizes. Turning the option off stops requesting new ciphertext. Previously saved items can still replay on those routes after a restart. Custom endpoints receive a filtered copy without extended output ciphertext or encrypted function arguments. Reasoning and compaction items keep their existing behavior. Redacting history clears the thread’s provider context.
+
+### Model identifiers
 
 `CodexModel` provides typed identifiers and bundled fallback metadata. Use `runtime.listModels()` for account-specific picker choices and supported reasoning efforts, `CodexModel.catalog` for all bundled entries, or a known static member directly in configuration:
 

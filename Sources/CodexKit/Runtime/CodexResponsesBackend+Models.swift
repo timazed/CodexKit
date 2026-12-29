@@ -12,7 +12,7 @@ private extension JSONValue {
         switch self {
         case let .object(object):
             return .object(Dictionary(uniqueKeysWithValues: object.map { key, value in
-                if key == "encrypted_content" {
+                if key == "encrypted_content" || key == "encrypted_function_args" {
                     let length = value.stringValue?.count ?? 0
                     return (key, .string("<redacted; \(length) characters>"))
                 }
@@ -42,6 +42,7 @@ struct ResponsesRequestBody: Encodable {
 
     enum IncludedField: String, Encodable {
         case encryptedReasoning = "reasoning.encrypted_content"
+        case encryptedOutput = "output.encrypted_content"
     }
 
     let model: String

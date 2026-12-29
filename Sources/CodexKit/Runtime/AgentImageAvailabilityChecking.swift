@@ -49,6 +49,8 @@ enum CodexResponsesImageAvailability {
                   let values = object[key]?.arrayValue else { return item }
             let replaced = values.indices.filter { index in fileID(values[index]).map { missing.contains($0) } ?? false }
             guard !replaced.isEmpty else { return item }
+            // A placeholder changes the content represented by the original output tokens.
+            object.removeValue(forKey: "encrypted_content")
             object[key] = .array(values.map { part in
                 guard let id = fileID(part), missing.contains(id) else { return part }
                 return .object(["type": .string("input_text"), "text": .string("[image unavailable]")])
