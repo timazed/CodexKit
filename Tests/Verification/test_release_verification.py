@@ -13,6 +13,7 @@ sys.path.insert(0, str(SCRIPTS))
 import ci_evidence as evidence
 import ci_plan
 import ci_gate
+import retry_scheduled_ci
 import release_gate
 import verify_macos_demo
 
@@ -334,6 +335,53 @@ class MacDemoReportTests(unittest.TestCase):
         for change in (dict(runID="old"), dict(mode="full"), dict(phase="initial"), dict(passed=False), dict(checks=[])):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 verify_macos_demo.validate_report({**valid, **change}, "current", "smoke", "reopen")
+
+
+class ScheduledRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.run_info = dict(event="schedule", head_branch="main", head_repository={"full_name": "org/repo"},
+                             path=".github/workflows/ci.yml", run_attempt=1, conclusion="failure")
+        self.jobs = {name: dict(name=name, conclusion="success", steps=[{}])
+                     for name in evidence.REQUIRED_JOBS | {"Verification plan"}}
+        self.jobs["Verification gate v1"]["conclusion"] = "failure"
+        self.jobs["Build iOS 17 verifier"].update(id=2, conclusion="cancelled", steps=[])
+        self.jobs["Demo (iOS 17)"].update(conclusion="skipped", steps=[])
+        self.message = "The job was not acquired by Runner of type hosted even after multiple attempts"
+
+    def get(self, route):
+        if route == "/actions/runs/1":
+            return self.run_info
+        self.assertEqual(route, "/check-runs/2/annotations")
+        return [{"message": self.message}]
+
+    def pages(self, route, key):
+        self.assertEqual((route, key), ("/actions/runs/1/attempts/1/jobs", "jobs"))
+        return self.jobs.values()
+
+    def eligible(self):
+        return retry_scheduled_ci.should_retry(self, 1, "org/repo")
+
+    def test_capacity_failure_and_skipped_dependent_qualify_only_once(self):
+        self.assertTrue(self.eligible())
+        self.run_info["run_attempt"] = 2
+        self.assertFalse(self.eligible())
+
+    def test_excludes_untrusted_or_unscheduled_runs(self):
+        for key, value in dict(event="pull_request", head_branch="other", head_repository={"full_name": "fork/repo"},
+                               path="other.yml", conclusion="cancelled").items():
+            with patch.dict(self.run_info, {key: value}):
+                self.assertFalse(self.eligible())
+
+    def test_never_retry_real_failures_incomplete_evidence_or_started_jobs(self):
+        for result in ("failure", "skipped", "cancelled"):
+            with patch.dict(self.jobs["SDK (current)"], conclusion=result):
+                self.assertFalse(self.eligible())
+        del self.jobs["SDK (current)"]
+        self.assertFalse(self.eligible())
+
+    def test_requires_explicit_acquisition_error(self):
+        self.message = "Cancelled by user"
+        self.assertFalse(self.eligible())
 
 
 if __name__ == "__main__":
