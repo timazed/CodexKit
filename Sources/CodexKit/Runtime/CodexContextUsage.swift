@@ -42,7 +42,11 @@ struct CodexContextUsage: Sendable {
         let boundary = state.contextUsage
         let suffix = state.items.dropFirst(boundary?.coveredItemCount ?? 0)
         let images = estimateImages && !suffix.isEmpty ? AgentImageTokenEstimate.references(in: history) : nil
-        let characters = suffix.reduce(0) { AgentCounter.saturatingAdd($0, characterCount($1, images: images)) }
+        // Output replay duplicates visible tokens. Reasoning and checkpoints still count.
+        let characters = suffix.reduce(0) { total, item in
+            let input = CodexOutputTokenReplay.withoutOutputTokens(item)
+            return AgentCounter.saturatingAdd(total, characterCount(input, images: images))
+        }
         var estimate = AgentCounter.saturatingAdd(boundary?.tokens ?? 0, characters / 4)
         // Charge growth beyond the instructions already included in reported usage.
         let instructionGrowth = max(0, instructions.count - (boundary?.instructionCharacters ?? 0))

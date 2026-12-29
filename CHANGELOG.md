@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+### Added
+
+- Add experimental encrypted output token replay to the Swift Responses backend. Set `enableOutputTokenReplay` to `true` to opt in. Existing configurations keep requesting reasoning ciphertext only.
+
 ## [2.6.0] - 2026-12-29
 
 ### Added

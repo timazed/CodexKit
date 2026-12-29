@@ -8,6 +8,87 @@ import XCTest
 
 /// Explicitly opt in; ordinary CI never reads a real account or uses its quota.
 final class LiveProviderTests: XCTestCase {
+    func testLiveOutputTokenReplay() async throws {
+        guard ProcessInfo.processInfo.environment["CODEXKIT_LIVE_OUTPUT_REPLAY"] == "1" else {
+            throw XCTSkip("Set CODEXKIT_LIVE_OUTPUT_REPLAY=1 for the two-turn GPT-6.3 Astra replay probe.")
+        }
+        let session: ChatGPTSession
+        #if os(macOS)
+        let environment = ProcessInfo.processInfo.environment
+        if environment["CODEXKIT_RUN_LIVE_TESTS"] == "1",
+           let home = environment["CODEXKIT_LIVE_REPLAY_FILE_HOME"], home.hasPrefix("/") {
+            let source = CodexLocalSessionSource(configuration: {
+                .init(codexHome: URL(fileURLWithPath: home, isDirectory: true), storage: .file)
+            })
+            session = try await source.discover()
+        } else {
+            session = try currentSession()
+        }
+        #else
+        session = try currentSession()
+        #endif
+        let thread = AgentThread(id: UUID().uuidString)
+        let marker = String(UUID().uuidString.prefix(8))
+        func turn(_ prompt: String, context: AgentProviderContext?) async throws -> AgentProviderContext {
+            let sink = AnyAgentLogSink { entry in
+                guard let text = entry.metadata["payload"],
+                      let json = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)).objectValue else { return }
+                if entry.message == "Responses request payload." {
+                    let include = json["include"]?.arrayValue ?? []
+                    let requested = include.contains(.string("output.encrypted_content"))
+                    let replayed = json["input"]?.arrayValue?.filter {
+                        $0.objectValue?["type"] == .string("message") && $0.objectValue?["encrypted_content"] != nil
+                    }.count ?? 0
+                    print("REPLAY request optedIn=\(requested) encryptedMessages=\(replayed)")
+                    return
+                }
+                guard entry.message == "Responses stream payload." else { return }
+                let type = json["type"]?.stringValue
+                let output = json["response"]?.objectValue?["output"]?.arrayValue ?? []
+                let items = json["item"].map { [$0] } ?? output
+                for item in items {
+                    let message = item.objectValue?["type"] == .string("message")
+                    let reasoning = item.objectValue?["type"] == .string("reasoning")
+                    let encrypted = item.objectValue?["encrypted_content"]?.stringValue
+                    let present = encrypted != nil && encrypted != "<redacted; 0 characters>"
+                    let event = type == "response.completed" ? "terminal" : type == "response.output_item.done" ? "done" : "other"
+                    print("REPLAY \(event) message=\(message) reasoning=\(reasoning) ciphertext=\(present)")
+                }
+            }
+            var config = CodexResponsesBackendConfiguration(model: .gpt63Astra, reasoningEffort: .low,
+                streamIdleTimeout: 45, requestRetryPolicy: .disabled, maximumModelPasses: 1,
+                maximumResponseBytes: 1_024 * 1_024, logging: .init(minimumLevel: .verbose, categories: [.network], sink: sink))
+            if context == nil { config.enableOutputTokenReplay = true }
+            let backend = CodexResponsesBackend(configuration: config)
+            let stream = try await backend.beginTurn(thread: thread, history: [], providerContext: context,
+                message: Request(text: prompt), instructions: "Reply only with the requested marker.",
+                responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: session)
+            var saved: AgentProviderContext?
+            var reply = ""
+            for try await event in stream.events {
+                switch event {
+                case let .assistantMessageCompleted(message): reply = message.text
+                case let .providerContextUpdated(_, updated): saved = updated
+                default: break
+                }
+            }
+            XCTAssertEqual(reply.trimmingCharacters(in: .whitespacesAndNewlines), marker)
+            return try XCTUnwrap(saved)
+        }
+
+        let first = try await turn("Repeat this exact marker: \(marker)", context: nil)
+        let items = try XCTUnwrap(first.payload.objectValue?["items"]?.arrayValue)
+        let message = try XCTUnwrap(items.last { item in
+            item.objectValue?["type"] == .string("message") && item.objectValue?["role"] == .string("assistant")
+        })
+        let ciphertext = message.objectValue?["encrypted_content"]?.stringValue
+        XCTAssertTrue(ciphertext?.isEmpty == false, "The provider did not supply assistant output ciphertext.")
+        let restored = try JSONDecoder().decode(AgentProviderContext.self, from: JSONEncoder().encode(first))
+        let next = try await turn("Repeat the exact marker from the previous turn.", context: restored)
+        XCTAssertTrue(next.payload.objectValue?["items"]?.arrayValue?.contains(message) == true,
+                      "Resuming with default settings lost the original assistant item.")
+    }
+
     func testLiveStreamingOutputFormats() async throws {
         let session = try currentSession()
         let backend = CodexResponsesBackend(configuration: .init(enableWebSearch: false, enableImageGeneration: false,

@@ -18,6 +18,7 @@ struct CodexResponsesRequestFactory: Sendable {
         webSearch: AgentWebSearchPolicy? = nil
     ) throws -> URLRequest {
         let search = try configuration.webSearchCapabilities.resolve(webSearch)
+        let replay = CodexOutputTokenReplay(configuration: configuration)
         return try buildURLRequest(
             model: threadConfiguration.model,
             reasoning: .init(effort: threadConfiguration.reasoningEffort,
@@ -28,7 +29,7 @@ struct CodexResponsesRequestFactory: Sendable {
                     responseFormat: responseContract?.textFormat
                 )
             ),
-            input: items.map(\.jsonValue),
+            input: replay.project(items.map(\.jsonValue)),
             tools: !recoveryMode && AgentStructuredRecoveryContext.current == nil ? responsesTools(
                 from: tools,
                 enableWebSearch: !isCompaction && search.mode != .disabled,
@@ -38,7 +39,7 @@ struct CodexResponsesRequestFactory: Sendable {
             ) : [],
             toolChoice: !recoveryMode && AgentStructuredRecoveryContext.current == nil ? .auto : .none,
             parallelToolCalls: tools.contains(where: \.supportsParallelExecution),
-            include: [.encryptedReasoning],
+            include: replay.include,
             promptCacheKey: threadID,
             requestID: threadID,
             session: session,

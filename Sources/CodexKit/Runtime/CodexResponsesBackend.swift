@@ -18,6 +18,9 @@ public struct CodexResponsesBackendConfiguration: Sendable {
     public let streamIdleTimeout: TimeInterval
     public let extraHeaders: [String: String]
     public let enableReasoningSummaries: Bool
+    /// Request encrypted output tokens for subsequent turns on supported OpenAI endpoints.
+    /// Off by default. Turning this off does not erase or suppress previously saved output.
+    public var enableOutputTokenReplay: Bool = false
     public let enableWebSearch: Bool
     public let webSearchPolicy: AgentWebSearchPolicy?
     public let enableImageGeneration: Bool
