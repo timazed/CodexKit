@@ -6,6 +6,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
 ### Added
 
 - Use Responses catalog and per-model ETag headers to refresh stale account metadata on the next model lookup.
@@ -21,8 +23,15 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ### Fixed
 
 - Evict denied model catalogs and prevent older requests from restoring revoked metadata.
-- Stop replay after stronger sign-in requirements and report authentication failures in sanitized Cloud diagnostics.
+- Stop replay when the provider requires a stronger sign-in session.
 - Bound Responses setup time per attempt, preserve failure headers on stalled bodies and collect late steering before continuation sends.
+
+### Upgrading
+
+- Select Swift package version `2.6.0`. Swift 6.1+, iOS 17+ and macOS 14+ remain supported.
+- Existing request initializers still work. Local structured repair and dimension-based estimates are opt-in.
+- No manual storage migration is required. Back up each SQLite or Realm database together with its adjacent `<database filename>.codexkit-state` directory.
+- The separately published Cloud package remains at `0.2.6`.
 
 ## [2.5.0] - 2026-12-14
 
@@ -867,7 +876,8 @@ This prerelease adds account names, host-managed sessions, and execution handles
 - Refactored demo app into smaller Swift files for clearer ownership and readability.
 - Updated README docs with production setup guidance and end-to-end examples.
 
-[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/timazed/CodexKit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/timazed/CodexKit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/timazed/CodexKit/compare/v2.3.0...v2.4.0
 [2.0.0]: https://github.com/timazed/CodexKit/compare/v1.1.0...v2.0.0
