@@ -12,7 +12,8 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "0 18 * * *"
+    # Avoid the top-of-hour burst and the previous evening macOS queue window.
+    - cron: "37 7 * * *"
 
 permissions:
   contents: read

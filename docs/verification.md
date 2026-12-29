@@ -81,7 +81,15 @@ The plan job runs the source-size guard and Python harness/gate tests, then sele
 | Demo (iOS), Demo (macOS) | Omitted | Signed full-mode checks, second-process recovery, Swift-to-TypeScript end-to-end checks |
 | Build iOS 17 verifier → Demo (iOS 17) | Omitted | Signed universal app built once with Xcode 16.4, executed on iOS 17.5 |
 
-Routine verification uses two macOS jobs instead of seven. Demo execution and minimum-platform regressions are detected by comprehensive runs, so run manual CI with `extended: true` before merging changes that need that coverage. The daily 18:00 UTC run always selects comprehensive checks. The current lanes use an explicit `macos-26` runner label to avoid automatic major-OS migration; installed tools can still change with runner-image updates.
+Routine verification uses two macOS jobs instead of seven. Demo execution and minimum-platform regressions are detected by comprehensive runs, so run manual CI with `extended: true` before merging changes that need that coverage. The daily run scheduled for 07:37 UTC always selects comprehensive checks.
+
+If GitHub reports that a hosted runner could not acquire a scheduled job before
+any steps started, Recover scheduled CI can rerun the full workflow once.
+The retry requires a failed gate and no other failures, apart from the dependent
+iOS 17 demo being skipped after a cancelled build. This can consume another full
+run of macOS minutes. Push, PR and manual runs are excluded.
+
+The current lanes use an explicit `macos-26` runner label to avoid automatic major-OS migration; installed tools can still change with runner-image updates.
 
 Compatibility jobs use `macos-15` and Xcode 16.4. The minimum-compiler job still installs signed Swift 6.1.3. The simulator job downloads iOS 17.5 explicitly and requires that exact runtime; it never falls back to the newest installed iOS. Runtime installation has a 15-minute bound within a 25-minute job. Package deployment targets remain macOS 14 and iOS 17. Hosted execution now covers macOS 15 and iOS 17.5, not macOS 14 or iOS 17.0.1. This removes the retiring macOS 14 runner dependency while retaining minimum-compiler and iOS 17 runtime checks.
 
