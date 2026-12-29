@@ -4,6 +4,14 @@
 
 Use these notes when upgrading from 1.x or earlier 2.0 alpha snapshots. Release history remains in the changelog.
 
+## Stable 2.6.0
+
+Select Swift package version `2.6.0`. Existing requests keep their text-first ordering. Use `Request(parts:)` to interleave text and images. [Messaging](messaging.md) covers ordered inputs and optional local repair for structured responses. Set `estimateOriginalImageTokens` to `true` to use image dimensions when estimating original-detail input costs.
+
+No manual migration is needed. Identical images of the same type within a thread share a disk file on new writes. Older files remain readable. When moving or backing up SQLite or Realm, include the adjacent `<database filename>.codexkit-state` directory. See [persistence](persistence.md).
+
+If model discovery returns 401 or 403, the runtime clears the affected account’s cached catalog. When a provider requires a stronger sign-in session, prompt the user to sign in again before retrying.
+
 ## Stable 2.5.0
 
 Select Swift package version `2.5.0`. This release adds GPT-6.3 Astra, structured compaction parity, bounded image backend metadata, improved provider errors/retry guidance, and normalized request IDs.
