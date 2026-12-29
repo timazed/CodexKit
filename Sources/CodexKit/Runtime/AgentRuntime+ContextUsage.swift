@@ -1,6 +1,8 @@
 import Foundation
 
 extension AgentRuntime {
+    var estimateImages: Bool { contextCompactionConfiguration.estimateOriginalImageTokens == true }
+
     func threadContextUsage(for threadID: String) async -> AgentThreadContextUsage? {
         guard let snapshot = makeThreadObservationSnapshot(for: threadID) else {
             return nil
@@ -12,17 +14,26 @@ extension AgentRuntime {
     func threadContextUsage(
         for snapshot: AgentRuntimeThreadObservationSnapshot
     ) async -> AgentThreadContextUsage {
-        let threadID = snapshot.thread.id
         let model = snapshot.thread.configuration?.model
 
-        return AgentThreadContextUsage(
-            threadID: threadID,
+        if let responses = backend as? CodexResponsesBackend {
+            let selected = model ?? responses.configuration.model
+            let window = await responses.window(for: selected, account: snapshot.thread.authenticationBinding?.cacheKey)
+            return usageSnapshot(snapshot, window: window, usable: window.map { ($0 / 100) * 95 })
+        }
+        return await usageSnapshot(snapshot, window: modelContextWindowTokenCount(for: model),
+                                   usable: usableContextWindowTokenCount(for: model))
+    }
+
+    private func usageSnapshot(_ snapshot: AgentRuntimeThreadObservationSnapshot,
+                               window: Int?, usable: Int?) -> AgentThreadContextUsage {
+        AgentThreadContextUsage(
+            threadID: snapshot.thread.id,
             visibleEstimatedTokenCount: approximateTokenCount(for: snapshot.messages),
             effectiveEstimatedTokenCount: max(approximateTokenCount(for: snapshot.effectiveMessages),
                 CodexContextUsage.estimate(context: snapshot.contextState?.providerContext,
-                    history: snapshot.effectiveMessages)),
-            modelContextWindowTokenCount: await modelContextWindowTokenCount(for: model),
-            usableContextWindowTokenCount: await usableContextWindowTokenCount(for: model)
+                    history: snapshot.effectiveMessages, estimateImages: estimateImages)),
+            modelContextWindowTokenCount: window, usableContextWindowTokenCount: usable
         )
     }
 
@@ -34,7 +45,7 @@ extension AgentRuntime {
         return max(
             1,
             messages.reduce(0) {
-                AgentCounter.saturatingAdd($0, $1.estimatedContextCharacterCount)
+                AgentCounter.saturatingAdd($0, $1.contextCharacterCount(estimateImages: estimateImages))
             } / 4
         )
     }

@@ -128,7 +128,7 @@ extension AgentRuntime {
             instructions: resolvedInstructions.contextCompactionText
         ), CodexContextUsage.estimate(context: providerContext(for: thread.id),
             history: priorHistory, pending: request,
-            instructions: resolvedInstructions.contextCompactionText))
+            instructions: resolvedInstructions.contextCompactionText, estimateImages: estimateImages))
         logger.debug(
             .compaction,
             "Evaluated pre-turn compaction threshold.",
@@ -483,7 +483,7 @@ extension AgentRuntime {
         instructions: String
     ) -> Int {
         let historyCharacters = history.reduce(0) { partialResult, message in
-            AgentCounter.saturatingAdd(partialResult, message.estimatedContextCharacterCount)
+            AgentCounter.saturatingAdd(partialResult, message.contextCharacterCount(estimateImages: estimateImages))
         }
         let pendingStructuredCharacters = pendingMessage.map { message in
             let contextCharacters = message.context?.payload.prettyJSONString.count ?? 0
@@ -494,7 +494,7 @@ extension AgentRuntime {
             return contextCharacters + optionsModeCharacters + optionRequirementCharacters
         } ?? 0
         let pendingCharacters = (pendingMessage?.text.count ?? 0)
-            + ((pendingMessage?.images.count ?? 0) * 512)
+            + AgentImageTokenEstimate.characters(pendingMessage?.images ?? [], enabled: estimateImages)
             + pendingStructuredCharacters
         return max(1, AgentCounter.saturatingAdd(AgentCounter.saturatingAdd(historyCharacters, pendingCharacters), instructions.count) / 4)
     }

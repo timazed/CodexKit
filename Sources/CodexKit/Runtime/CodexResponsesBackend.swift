@@ -172,6 +172,7 @@ public actor CodexResponsesBackend: AgentBackend {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
     var modelCatalogs: [String: CodexModelCacheEntry] = [:]
+    var catalogDenials: [String: UUID] = [:]
     var catalogAccountID: String?
     let rateLimitStore = CodexRateLimitStore()
 
@@ -299,7 +300,11 @@ extension CodexResponsesBackend: AgentBackendContextWindowProviding {
     }
 
     public func modelContextWindowTokenCount(for model: String) async -> Int? {
-        if let account = catalogAccountID,
+        window(for: model, account: catalogAccountID)
+    }
+
+    func window(for model: String, account: String?) -> Int? {
+        if let account,
            let remote = modelCatalogs[account]?.models.first(where: { $0.model.rawValue == model }),
            let window = remote.contextWindowTokenCount { return window }
         return configuration.modelContextWindowTokenCount(for: model)

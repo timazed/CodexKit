@@ -125,6 +125,7 @@ struct CodexResponsesEventPayload: Decodable {
         switch error.code {
         case "audio_too_large", "audio_too_short", "invalid_audio", "invalid_audio_data", "invalid_audio_format", "missing_audio_sample_rate":
             return "Invalid audio input."
+        case "daybreak_red_strong_session_required": return AgentHTTPFailure.signInGuidance
         case "model_not_found": return "model_not_found"
         case "flex_unavailable": return "Flex capacity unavailable."
         case "bio_policy": return "This content was flagged for possible biological risk."

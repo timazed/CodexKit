@@ -23,7 +23,7 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
         case .contentPolicyViolation, .invalidAccessProgram, .unsupportedAccessProgram,
              .audioTooLarge, .audioTooShort, .invalidAudio, .invalidAudioData, .invalidAudioFormat, .missingAudioSampleRate:
             return status == .ok || status == .badRequest
-        case .inferenceHookDenied, .accessProgramNotEnabled:
+        case .inferenceHookDenied, .accessProgramNotEnabled, .strongSessionRequired:
             return status == .ok || status == .forbidden
         case .bioPolicy, .cyberPolicy, .invalidPrompt, .usageNotIncluded, .misalignmentPolicyViolation:
             return status == .ok
@@ -35,6 +35,8 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
             return status == .forbidden
         }
     }
+
+    static let signInGuidance = "Sign in again using a passkey or SSO, then reconnect the app."
 
     private enum ProviderDenialCode: String {
         case modelNotFound = "model_not_found"
@@ -54,6 +56,7 @@ public struct AgentHTTPFailure: Codable, Hashable, Sendable {
         case inferenceHookDenied = "inference_hook_denied"
         case invalidWorkspaceSelected = "invalid_workspace_selected"
         case workspaceAccessDenied = "codex_workspace_access_denied"
+        case strongSessionRequired = "daybreak_red_strong_session_required"
         case accessProgramNotEnabled = "access_program_not_enabled"
         case invalidAccessProgram = "invalid_access_program"
         case unsupportedAccessProgram = "unsupported_access_program"
@@ -167,6 +170,12 @@ extension AgentHTTPFailure {
 extension AgentRuntimeError {
     static func httpFailure(response: HTTPURLResponse, body: Data = Data(), prefix: String, message: String) -> Self {
         let failure = AgentHTTPFailure(response: response, body: body)
+        if failure.statusCode == 403 && failure.providerCode == "daybreak_red_strong_session_required" {
+            let reason = (try? JSONDecoder().decode(CodexHTTPProviderError.self, from: body))?.message
+            return .init(code: "\(prefix)_http_status_403",
+                message: reason.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                    ?? AgentHTTPFailure.signInGuidance, http: failure)
+        }
         if failure.isGatewaySpendLimitExceeded {
             let providerMessage = (try? JSONDecoder().decode(CodexHTTPProviderError.self, from: body))?.message
             return .init(code: .gatewaySpendLimitExceeded, message:

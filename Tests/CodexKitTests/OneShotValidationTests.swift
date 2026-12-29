@@ -4,6 +4,73 @@ import CodexKitSQLite
 import XCTest
 
 final class OneShotValidationTests: XCTestCase {
+    func testLocalRepairDoesNotRunAfterIncompleteResponseOrRefusal() async throws {
+        for terminal in [
+            #"{"type":"response.incomplete","response":{"id":"r","incomplete_details":{"reason":"max_output_tokens"}}}"#,
+            #"{"type":"response.completed","response":{"id":"r","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Declined"}]}]}}"#
+        ] {
+            await TestURLProtocol.reset()
+            let backend = CodexResponsesBackend(configuration: .init(requestRetryPolicy: .disabled), urlSession: makeTestURLSession())
+            let runtime = try AgentRuntime(configuration: .init(sessionProvider: DesignReadOnlyProvider(), backend: backend,
+                approvalPresenter: AutoApprovalPresenter(), stateStore: InMemoryRuntimeStateStore()))
+            let thread = try await runtime.createThread()
+            await TestURLProtocol.enqueue(.init(body: Data("""
+            data: {"type":"response.output_item.done","item":{"id":"m","type":"message","role":"assistant","content":[{"type":"output_text","text":"{"}]}}
+
+            data: \(terminal)
+
+            """.utf8)))
+            do {
+                _ = try await runtime.send(Request(text: "Go"), in: thread.id, response: PriorityOutput.self) { _, _ in
+                    XCTFail("A failed turn must never invoke local repair")
+                    return #"{"priority":"low"}"#
+                }
+                XCTFail("Unexpected successful answer")
+            } catch {
+                XCTAssertFalse(error is AgentStructuredRepairFailure)
+            }
+        }
+    }
+
+    func testLocalRepairRevalidatesAndKeepsOriginalText() async throws {
+        let runtime = try runtime(text: "{broken", commentary: true)
+        let thread = try await runtime.createThread()
+        let result = try await runtime.send(Request(text: "Go"), in: thread.id, response: PriorityOutput.self) { text, failure in
+            XCTAssertEqual(text, "{broken")
+            XCTAssertEqual(failure.knownCode, .structuredOutputDecodingFailed)
+            return #"{"priority":"high"}"#
+        }
+        XCTAssertTrue(result.wasRepaired)
+        XCTAssertEqual(result.value.priority, "high")
+        let messages = await runtime.messages(for: thread.id)
+        XCTAssertEqual(messages.last?.text, "{broken")
+        XCTAssertEqual(messages.last?.structuredOutput?.locallyRepaired, true)
+        XCTAssertEqual(messages.last?.structuredOutput?.payload, .object(["priority": .string("high")]))
+    }
+
+    func testInvalidRepairFailsWithoutCommittingAndValidReplySkipsRepair() async throws {
+        let store = InMemoryRuntimeStateStore()
+        let invalid = try runtime(text: "{}", store: store)
+        let thread = try await invalid.createThread()
+        do {
+            _ = try await invalid.send(Request(text: "Go"), in: thread.id, response: PriorityOutput.self) { _, _ in
+                #"{"priority":"unknown"}"#
+            }
+            XCTFail("Accepted invalid repair")
+        } catch let failure as AgentStructuredRepairFailure {
+            XCTAssertEqual(failure.originalError.knownCode, .structuredOutputSchemaInvalid)
+            XCTAssertEqual((failure.repairError as? AgentRuntimeError)?.knownCode, .structuredOutputSchemaInvalid)
+        }
+        try await assertFailed(store, threadID: thread.id)
+        let valid = try runtime(text: #"{"priority":"high"}"#)
+        let other = try await valid.createThread()
+        let answer = try await valid.send(Request(text: "Go"), in: other.id, response: PriorityOutput.self) { _, _ in
+            XCTFail("Unexpected repair")
+            return ""
+        }
+        XCTAssertFalse(answer.wasRepaired)
+    }
+
     func testSchemaFailuresNeverCommitAnAssistantReplyOrSuccessfulTurn() async throws {
         for summary in [false, true] {
             for text in [#"{"priority":"impossible"}"#, "{}", #"{"priority":"low","extra":1}"#] {

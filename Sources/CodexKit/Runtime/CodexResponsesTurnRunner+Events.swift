@@ -158,6 +158,13 @@ extension CodexResponsesTurnRunner {
             return .assistantDelta
 
         case let .completed(usage, _):
+            if request.usesOutputRouting == true, let items = event.completedOutput {
+                for item in items {
+                    if case let .message(message) = item.kind, message.content.contains(where: { $0.type == "refusal" }) {
+                        throw AgentOutputError.invalidOutput("The provider refused the requested structured output.")
+                    }
+                }
+            }
             state.completedPassUsage = usage
             try await resolvePendingFunctionCalls(state: &state)
             commitCompletedPass(state: &state)

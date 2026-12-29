@@ -50,12 +50,12 @@ enum CodexResponsesCompactedHistory {
         retained.reverse()
         let messages = retained.compactMap { item -> AgentMessage? in
             guard let content = item.objectValue?["content"]?.arrayValue else { return nil }
-            return AgentMessage(threadID: threadID, role: .user,
-                text: content.compactMap { $0.objectValue?["text"]?.stringValue }.joined(separator: "\n"),
-                images: content.compactMap { value in
-                    guard let object = value.objectValue else { return nil }
-                    return StreamMessageContent.parseImageAttachment(from: object)
-                })
+            let parts = content.compactMap { value -> AgentInputPart? in
+                guard let object = value.objectValue else { return nil }
+                if let text = object["text"]?.stringValue { return .text(text) }
+                return StreamMessageContent.parseImageAttachment(from: object).map(AgentInputPart.image)
+            }
+            return Request(parts: parts).userMessage(in: threadID)
         }
         let output = try CodexResponsesImageReferences.externalize(retained + [compaction])
         try CodexResponsesImageReferences.validate(output,

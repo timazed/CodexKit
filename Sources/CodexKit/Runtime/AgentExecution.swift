@@ -24,7 +24,11 @@ public struct AgentExecution<Event: Sendable>: Sendable {
 
     /// Queues input on this execution only. Fails before readiness or after completion.
     public func steer(_ text: String, images: [AgentImageAttachment] = []) async throws {
-        try await control.steer(text, images: images)
+        try await control.steer(Request(text: text, images: images))
+    }
+
+    public func steer(parts: [AgentInputPart]) async throws {
+        try await control.steer(Request(parts: parts))
     }
 }
 
@@ -57,10 +61,10 @@ final class AgentExecutionControl: @unchecked Sendable {
         stream?.interrupt()
     }
 
-    func steer(_ text: String, images: [AgentImageAttachment]) async throws {
+    func steer(_ request: Request) async throws {
         try Task.checkCancellation()
         guard outputStarted?() != true else { throw AgentOutputError.protocolViolation("Steering is unavailable after structured output begins.") }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else {
+        guard request.hasVisibleContent else {
             throw AgentRuntimeError.invalidMessageContent()
         }
         let stream = try lock.withLock {
@@ -68,6 +72,6 @@ final class AgentExecutionControl: @unchecked Sendable {
             guard let backend else { throw AgentRuntimeError(code: .executionNotReady, message: "Wait for this execution to become ready before steering.") }
             return backend
         }
-        try await stream.steer(.init(threadID: threadID, role: .user, text: text, images: images))
+        try await stream.steer(request.userMessage(in: threadID))
     }
 }

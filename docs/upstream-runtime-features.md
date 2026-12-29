@@ -36,7 +36,15 @@ output, committed assistant messages, and tool calls prevent automatic replay.
 Before output, a retry sends the same POST again; it does not resume the original
 provider response. See the [recovery investigation](response-recovery-investigation-2026-09-10.md).
 
-The configured `streamIdleTimeout` is also applied to the Responses URL request.
+Each Responses and compaction POST uses `streamIdleTimeout` as one setup
+deadline for upload, headers and any error body. If the error body stalls,
+the status and retry headers remain available. Successful headers end the
+setup deadline. URLSession still applies the request's idle timeout.
+
+The built-in ChatGPT route copies the effective `originator` header into
+`client_metadata.originator` before encoding the body. Custom hosts retain
+the previous request shape. Stronger sign-in requirements are terminal for
+HTTP 403 and statusless stream errors. Reauthenticate before starting a new request.
 Custom `AgentBackend` implementations retain their existing completion behavior.
 
 ## Parallel tools
@@ -175,6 +183,8 @@ The backend keeps an in-memory cache per account with a five-minute freshness
 window and ETag revalidation. `.preferCached` uses a fresh cache, otherwise
 refreshes, falling back to stale or bundled metadata for non-authentication
 failures. `.refresh` reports failures; authentication failures always propagate.
+HTTP 401 and 403 invalidate the affected session binding. Older in-flight
+loads cannot repopulate that cache. A later authenticated lookup can restore it.
 The snapshot exposes `source`, `fetchedAt`, and `isStale`. This cache lasts for
 the backend instance's lifetime. Refreshing model metadata also updates its
 context-window lookup for the selected account.
@@ -223,7 +233,9 @@ try await runtime.steer(
 try await runtime.interrupt(in: threadID, expectedTurnID: turnID)
 ```
 
-Steering accepts text and optional images. It queues input for the next model
+Steering accepts text and optional images. Before sending a continuation,
+the backend checks again for input received during image availability checks.
+The opening prompt goes first and retries keep their original body. It queues input for the next model
 request within the same turn, including an additional request if the current
 response would otherwise finish. It cannot change an HTTP response already
 being generated. Acceptance is serialized with the backend's completion

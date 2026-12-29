@@ -226,12 +226,7 @@ package struct RuntimeAttachmentStore: Sendable {
     ) throws -> PersistedImageAttachment {
         try validate(attachment)
         try prepare()
-        let relativePath = storageKey(
-            for: attachment,
-            threadID: threadID,
-            recordID: recordID,
-            index: index
-        )
+        let relativePath = storageKey(for: attachment, threadID: threadID, digest: Self.digest(attachment.data))
         let fileURL = try validatedURL(for: relativePath, under: rootURL)
         try FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
@@ -337,14 +332,10 @@ package struct RuntimeAttachmentStore: Sendable {
                     index: index
                 )
                 if references[key] == nil {
-                    let storageKey = storageKey(
-                        for: attachment,
-                        threadID: message.threadID,
-                        recordID: message.id,
-                        index: index
-                    )
+                    let storageKey = storageKey(for: attachment, threadID: message.threadID, digest: key.contentDigest)
                     let reference = reference(for: attachment, storageKey: storageKey)
                     references[key] = reference
+                    if stagedStorageKeys.contains(storageKey) { continue }
                     let destinationURL = try validatedURL(for: storageKey, under: rootURL)
                     let destinationExists = FileManager.default.fileExists(atPath: destinationURL.path)
                     let destinationMatches = try !destinationExists ||
@@ -389,18 +380,10 @@ package struct RuntimeAttachmentStore: Sendable {
         )
     }
 
-    private func storageKey(
-        for attachment: AgentImageAttachment,
-        threadID: String,
-        recordID: String,
-        index: Int
-    ) -> String {
+    private func storageKey(for attachment: AgentImageAttachment, threadID: String, digest: String) -> String {
         let threadComponent = Self.safePathComponent(threadID)
-        let recordComponent = Self.safePathComponent(recordID)
-        let attachmentComponent = Self.safePathComponent(attachment.id)
-        let contentComponent = Self.digest(attachment.data)
-        let fileName = "\(index)-\(attachmentComponent)-\(contentComponent).\(fileExtension(for: attachment.mimeType))"
-        return threadComponent + "/" + recordComponent + "/" + fileName
+        // Scope sharing to this store and thread. Ownership remains per record.
+        return "\(threadComponent)/images/\(digest.prefix(2))/\(digest).\(fileExtension(for: attachment.mimeType))"
     }
 
     private func fileExtension(for mimeType: AgentImageMIMEType) -> String {

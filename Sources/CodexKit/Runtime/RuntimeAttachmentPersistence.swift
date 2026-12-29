@@ -15,6 +15,7 @@ package struct PersistedAgentMessage: Codable, Hashable {
     let role: AgentRole
     let text: String
     let images: [PersistedImageAttachment]
+    let inputLayout: AgentInputLayout?
     let structuredOutput: AgentStructuredOutputMetadata?
     let toolInteraction: PersistedAgentToolInteraction?
     let createdAt: Date
@@ -34,6 +35,7 @@ package struct PersistedAgentMessage: Codable, Hashable {
         self.phase = message.phase
         self.role = message.role
         self.text = message.text
+        self.inputLayout = message.inputLayout
         self.images = try message.images.enumerated().map { index, attachment in
             if let preparedAttachments {
                 try preparedAttachments.reference(
@@ -65,7 +67,7 @@ package struct PersistedAgentMessage: Codable, Hashable {
 
     package func decode(using attachmentStore: RuntimeAttachmentStore) throws -> AgentMessage {
         try validate(using: attachmentStore)
-        return AgentMessage(
+        var message = AgentMessage(
             id: id,
             threadID: threadID,
             role: role,
@@ -76,13 +78,18 @@ package struct PersistedAgentMessage: Codable, Hashable {
             toolInteraction: try toolInteraction?.decode(using: attachmentStore),
             createdAt: createdAt
         )
+        if let inputLayout, inputLayout.expand(text: text, images: message.images) == nil {
+            throw AgentStoreError.invalidInput("Invalid saved image or text ordering")
+        }
+        message.inputLayout = inputLayout
+        return message
     }
 
     package func decodeForProjection(
         using attachmentStore: RuntimeAttachmentStore
     ) throws -> AgentMessage {
         try validate(using: attachmentStore)
-        return AgentMessage(
+        var message = AgentMessage(
             id: id,
             threadID: threadID,
             role: role,
@@ -101,6 +108,11 @@ package struct PersistedAgentMessage: Codable, Hashable {
             toolInteraction: try toolInteraction?.decodeForProjection(),
             createdAt: createdAt
         )
+        if let inputLayout, inputLayout.expand(text: text, images: message.images) == nil {
+            throw AgentStoreError.invalidInput("Invalid saved image or text ordering")
+        }
+        message.inputLayout = inputLayout
+        return message
     }
 
     package func validate(using attachmentStore: RuntimeAttachmentStore) throws {
@@ -152,7 +164,7 @@ package struct PersistedAgentThreadContextState: Codable, Hashable {
                 preparedAttachments: preparedAttachments
             )
         }
-        self.providerContext = state.providerContext
+        self.providerContext = try CodexResponsesImageReferences.persistedContext(state)
         self.generation = state.generation
         self.lastCompactedAt = state.lastCompactedAt
         self.lastCompactionReason = state.lastCompactionReason

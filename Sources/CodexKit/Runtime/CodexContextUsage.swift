@@ -37,18 +37,19 @@ struct CodexContextUsage: Sendable {
     }
 
     static func estimate(context: AgentProviderContext?, history: [AgentMessage],
-                         pending: Request? = nil, instructions: String = "") -> Int {
+                         pending: Request? = nil, instructions: String = "", estimateImages: Bool = false) -> Int {
         guard let state = CodexResponsesProviderState(context: context), !state.items.isEmpty else { return 0 }
         let boundary = state.contextUsage
         let suffix = state.items.dropFirst(boundary?.coveredItemCount ?? 0)
-        let characters = suffix.reduce(0) { AgentCounter.saturatingAdd($0, characterCount($1)) }
+        let images = estimateImages && !suffix.isEmpty ? AgentImageTokenEstimate.references(in: history) : nil
+        let characters = suffix.reduce(0) { AgentCounter.saturatingAdd($0, characterCount($1, images: images)) }
         var estimate = AgentCounter.saturatingAdd(boundary?.tokens ?? 0, characters / 4)
         // Charge growth beyond the instructions already included in reported usage.
         let instructionGrowth = max(0, instructions.count - (boundary?.instructionCharacters ?? 0))
         estimate = AgentCounter.saturatingAdd(estimate, instructionGrowth / 4)
         if let pending {
             let message = AgentMessage(threadID: "", role: .user, text: pending.text, images: pending.images)
-            var count = message.estimatedContextCharacterCount
+            var count = message.contextCharacterCount(estimateImages: estimateImages)
             count = AgentCounter.saturatingAdd(count, pending.context?.payload.prettyJSONString.count ?? 0)
             count = AgentCounter.saturatingAdd(count, pending.options?.mode.count ?? 0)
             for requirement in pending.options?.requirements ?? [] {
@@ -59,10 +60,17 @@ struct CodexContextUsage: Sendable {
         return estimate
     }
 
-    private static func characterCount(_ value: JSONValue) -> Int {
+    private static func characterCount(_ value: JSONValue, images: [String: Int]?) -> Int {
         switch value {
         case let .object(object):
             if object["type"] == .string("input_image") || object["type"] == .string("output_image") {
+                if let images, object["detail"] == .string("original") {
+                    let key = object["image_url"]?.stringValue ?? ""
+                    let cost = images[key] ?? AgentImageAttachment(dataURLString: key).map {
+                        AgentImageTokenEstimate.patches($0.data)
+                    } ?? AgentImageTokenEstimate.maximum
+                    return cost * 4
+                }
                 return 4_000 // Charge image context, never the base64 representation.
             }
             return object.reduce(0) { total, field in
@@ -71,10 +79,10 @@ struct CodexContextUsage: Sendable {
                 if field.key == "b64_json" || field.key == "result" && object["type"] == .string("image_generation_call") {
                     return AgentCounter.saturatingAdd(total, 4_000)
                 }
-                return AgentCounter.saturatingAdd(total, characterCount(field.value))
+                return AgentCounter.saturatingAdd(total, characterCount(field.value, images: images))
             }
         case let .array(values):
-            return values.reduce(0) { AgentCounter.saturatingAdd($0, characterCount($1)) }
+            return values.reduce(0) { AgentCounter.saturatingAdd($0, characterCount($1, images: images)) }
         case let .string(text): return text.count
         case .null, .bool, .number: return 0
         }

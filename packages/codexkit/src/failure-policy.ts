@@ -10,7 +10,7 @@ const codes = new Set([
   "invalid_api_key", "invalid_authentication", "authentication_error", "permission_denied",
   "insufficient_permissions", "model_not_found", "rate_limit_exceeded", "insufficient_quota",
   "usage_limit_reached", "content_policy_violation", "content_filter", "server_error",
-  "budget_reached", "policy_capacity_unavailable",
+  "daybreak_red_strong_session_required", "budget_reached", "policy_capacity_unavailable",
   "internal_server_error", "service_unavailable", "overloaded", "generation_failed",
 ]);
 const types = new Set([

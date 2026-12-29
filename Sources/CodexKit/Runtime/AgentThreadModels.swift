@@ -136,8 +136,9 @@ public struct AgentMessage: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     public var threadID: String
     public var role: AgentRole
-    public var text: String
-    public var images: [AgentImageAttachment]
+    public var text: String { didSet { inputLayout = nil } }
+    public var images: [AgentImageAttachment] { didSet { inputLayout = nil } }
+    var inputLayout: AgentInputLayout?
     public var phase: AgentMessagePhase?
     public var structuredOutput: AgentStructuredOutputMetadata?
     /// A complete historical tool call/result relationship represented as one
@@ -190,7 +191,7 @@ public struct AgentMessage: Identifiable, Codable, Hashable, Sendable {
         case threadID
         case role
         case text
-        case images
+        case images, inputLayout
         case phase
         case structuredOutput
         case toolInteraction
@@ -204,6 +205,10 @@ public struct AgentMessage: Identifiable, Codable, Hashable, Sendable {
         role = try container.decode(AgentRole.self, forKey: .role)
         text = try container.decode(String.self, forKey: .text)
         images = try container.decodeIfPresent([AgentImageAttachment].self, forKey: .images) ?? []
+        inputLayout = try container.decodeIfPresent(AgentInputLayout.self, forKey: .inputLayout)
+        if let inputLayout, inputLayout.expand(text: text, images: images) == nil {
+            throw DecodingError.dataCorruptedError(forKey: .inputLayout, in: container, debugDescription: "Invalid input order")
+        }
         phase = try container.decodeIfPresent(AgentMessagePhase.self, forKey: .phase)
         structuredOutput = try container.decodeIfPresent(
             AgentStructuredOutputMetadata.self,
@@ -232,10 +237,12 @@ public struct AgentToolInteraction: Codable, Hashable, Sendable {
 }
 
 extension AgentMessage {
-    var estimatedContextCharacterCount: Int {
+    var estimatedContextCharacterCount: Int { contextCharacterCount(estimateImages: false) }
+
+    func contextCharacterCount(estimateImages: Bool) -> Int {
         var characters = AgentCounter.saturatingAdd(
             text.count,
-            AgentCounter.saturatingMultiply(images.count, 512)
+            AgentImageTokenEstimate.characters(images, enabled: estimateImages)
         )
         guard let toolInteraction else {
             return characters

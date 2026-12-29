@@ -161,6 +161,18 @@ test('sanitizes transport causes and credential-shaped provider metadata', async
   await assert.rejects(other.run(), error => { assert.equal(error.details.requestId, undefined); return true; });
 });
 
+test('streamed stronger sign-in errors preserve only safe authentication diagnostics', async () => {
+  const code = 'daybreak_red_strong_session_required';
+  const { run, calls } = harness([{ type: 'error', code, message: 'secret reason' }]);
+  await assert.rejects(run(), error => {
+    assert.equal(error.details.providerCode, code);
+    assert.equal(error.details.providerReason, 'authentication');
+    assert.ok(!JSON.stringify(error).includes('secret reason'));
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
 test('invalid credentials fail before fetching', async () => {
   for (const auth of [{}, { accessToken: 'x\ny', accountId: 'a' }, { accessToken: '', accountId: 'a' }]) {
     const { run, calls } = harness();

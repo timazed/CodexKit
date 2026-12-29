@@ -269,6 +269,36 @@ let draft = try await runtime.send(
 )
 ```
 
+### Optional local repair
+
+Use the `repair` overload when your app can correct a specific formatting
+defect locally. This example removes an exact Markdown fence and rejects other
+failures. Standard one-shot calls remain strict.
+
+```swift
+let result = try await runtime.send(
+    Request(text: "Draft a shipping reply."), in: thread.id,
+    response: ShippingReplyDraft.self
+) { raw, failure in
+    let prefix = "```json\n"
+    let suffix = "\n```"
+    guard raw.hasPrefix(prefix), raw.hasSuffix(suffix) else { throw failure }
+    return String(raw.dropFirst(prefix.count).dropLast(suffix.count))
+}
+let draft = result.value
+```
+
+The synchronous callback runs at most once after successful turn completion
+if JSON decoding, schema validation or typed decoding fails. It receives the
+original text and error. Keep the callback local and free of side effects.
+The runtime validates and decodes the replacement without another generation
+or tool call. The result exposes `wasRepaired` and `originalError`. A failed
+repair throws `AgentStructuredRepairFailure` with both errors.
+
+History retains the assistant's original text. The structured metadata stores
+the validated value and marks successful repairs with `locallyRepaired == true`.
+An interrupted turn or explicit provider refusal cannot trigger repair.
+
 ### Streaming structured output
 
 If you want streamed prose and typed machine output in the same turn, use the streaming overload:
@@ -302,6 +332,32 @@ One-shot structured replies use the Responses `json_schema` format. Streamed str
 If you need something more specialized, `AgentStructuredOutputFormat` still supports a raw-schema escape hatch via `rawSchema: JSONValue`.
 
 ## Image Attachments
+
+For labeled comparisons, pass ordered parts. The Swift Responses backend keeps
+each text and image part in the supplied order.
+
+```swift
+let parts: [AgentInputPart] = [
+    .text("Before"), .image(before),
+    .text("After"), .image(after),
+    .text("What changed?")
+]
+let reply = try await runtime.send(Request(parts: parts), in: thread.id)
+```
+
+Use `message.parts` to render the same order after restore. The compatibility
+view joins text with newlines and lists images separately. Assigning to
+`text` or `images` resets the layout to text followed by images. To steer
+an active turn, use `execution.steer(parts:)` or
+`runtime.steer(parts:in:expectedTurnID:)`. Cloud's prepared text route still
+accepts text only.
+
+Set `estimateOriginalImageTokens = true` on your
+`AgentContextCompactionConfiguration` to estimate original-detail image costs
+from 32-by-32 pixel patches. The estimate caps at 10,000 tokens per image and
+uses that cap when dimensions are unavailable. Other detail settings retain
+the existing estimates. Provider usage takes precedence for the covered
+portion of provider history. This option changes local estimates only.
 
 `CodexKit` supports:
 

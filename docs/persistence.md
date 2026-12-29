@@ -116,6 +116,20 @@ in adapter-specific sidecar directories. Promotion, deletion, orphan reconciliat
 and crash recovery process bounded batches so a large thread does not require an
 unbounded in-memory attachment set.
 
+New writes share one file for identical bytes of the same image type within a
+thread. Each message keeps its own ID, detail, generation metadata and input
+order. Redaction and deletion release references. The file remains until the
+last owning record or context releases it. Separate threads and stores have
+independent files. Legacy per-record files remain readable and migrate on
+rewrite. Keep the database and its `<database filename>.codexkit-state`
+directory together when backing up or moving a store.
+
+A missing or damaged file causes a full attachment read to fail. Restore the
+matching file from backup or rewrite it from the original bytes. The runtime
+does not silently replace lost local bytes with a model-generated image.
+For imported Responses contexts, supply corresponding image attachments in
+the effective messages so the store can validate and externalize inline items.
+
 ### Cancellation and commits
 
 Waiting for a runtime-store lock suspends without occupying an executor worker. Cancelling a direct store mutation before it acquires its leases removes that queued operation; it will not write later when the lock becomes available. Cancelling a queued read also stops its wait, while later operations retain their original ordering.

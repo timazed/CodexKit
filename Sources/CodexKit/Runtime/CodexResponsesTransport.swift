@@ -64,7 +64,7 @@ struct CodexResponsesRequestFactory: Sendable {
         sortedKeys: Bool = false,
         isCompaction: Bool = false
     ) throws -> URLRequest {
-        let requestBody = ResponsesRequestBody(
+        var requestBody = ResponsesRequestBody(
             model: model, reasoning: reasoning?.resolved(for: model), instructions: instructions, text: text,
             input: CodexResponsesImageDetail.normalize(input, supportsOriginal: supportsImageDetailOriginal
                 ?? CodexModel(rawValue: model).info?.supportsImageDetailOriginal ?? false),
@@ -75,13 +75,6 @@ struct CodexResponsesRequestFactory: Sendable {
         var request = URLRequest(url: configuration.baseURL.appendingPathComponent("responses"))
         request.httpMethod = HTTPMethod.post.rawValue
         request.timeoutInterval = configuration.streamIdleTimeout
-        if sortedKeys {
-            let stableEncoder = JSONEncoder()
-            stableEncoder.outputFormatting = [.sortedKeys]
-            request.httpBody = try stableEncoder.encode(requestBody)
-        } else {
-            request.httpBody = try encoder.encode(requestBody)
-        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         CodexRequestAuthentication.apply(to: &request, session: session)
@@ -98,6 +91,16 @@ struct CodexResponsesRequestFactory: Sendable {
             request.setValue(value, forHTTPHeaderField: header)
         }
 
+        if request.url?.host == "chatgpt.com", let originator = request.value(forHTTPHeaderField: "originator") {
+            requestBody.clientMetadata = ["originator": originator]
+        }
+        if sortedKeys {
+            let stableEncoder = JSONEncoder()
+            stableEncoder.outputFormatting = [.sortedKeys]
+            request.httpBody = try stableEncoder.encode(requestBody)
+        } else {
+            request.httpBody = try encoder.encode(requestBody)
+        }
         if isCompaction {
             let key = "x-codex-beta-features"
             let features = request.value(forHTTPHeaderField: key).map { $0 + "," } ?? ""
@@ -178,7 +181,8 @@ struct CodexResponsesEventStreamClient: Sendable {
         )
         try await AgentStructuredRecoveryContext.current?.beforeTransmission()
         try Task.checkCancellation()
-        let (bytes, response) = try await urlSession.bytes(for: request)
+        let setup = CodexResponseSetup(request)
+        let (bytes, response) = try await setup.open(request, using: urlSession)
         guard let httpResponse = response as? HTTPURLResponse else {
             bytes.task.cancel()
             throw AgentRuntimeError(
@@ -194,10 +198,9 @@ struct CodexResponsesEventStreamClient: Sendable {
         if !rateLimits.isEmpty { await rateLimitObserver(rateLimits) }
 
         if !(200 ..< 300).contains(httpResponse.statusCode) {
-            defer { bytes.task.cancel() }
             let bodyData: Data
             do {
-                bodyData = try await readAll(bytes, limit: AgentStoreLimits.maximumResponseErrorBodyByteCount)
+                bodyData = try await setup.errorBody(bytes, limit: AgentStoreLimits.maximumResponseErrorBodyByteCount)
             } catch let error as AgentRuntimeError {
                 throw AgentRuntimeError(code: error.code, message: error.message, http: .init(response: httpResponse))
             }
@@ -464,22 +467,5 @@ struct CodexResponsesEventStreamClient: Sendable {
         }
 
         return envelope.event
-    }
-
-    private func readAll(
-        _ bytes: URLSession.AsyncBytes,
-        limit: Int
-    ) async throws -> Data {
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < limit else {
-                throw AgentRuntimeError(
-                    code: .responsesErrorBodyTooLarge,
-                    message: "The Responses error body exceeded the supported size limit."
-                )
-            }
-            data.append(byte)
-        }
-        return data
     }
 }

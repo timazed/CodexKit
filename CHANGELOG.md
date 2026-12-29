@@ -9,6 +9,20 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ### Added
 
 - Use Responses catalog and per-model ETag headers to refresh stale account metadata on the next model lookup.
+- Preserve ordered user text and images through requests, steering, history and compaction with `Request(parts:)`.
+- Allow a single opt-in local structured repair after a completed response, with schema validation and repair provenance.
+- Enable dimension-based estimates for original-detail images with `estimateOriginalImageTokens`.
+
+### Changed
+
+- Share identical image files within a thread. SQLite and Realm retain references and metadata. Existing sidecar paths remain readable.
+- Include the effective originator in ChatGPT Responses client metadata before encoding prepared requests.
+
+### Fixed
+
+- Evict denied model catalogs and prevent older requests from restoring revoked metadata.
+- Stop replay after stronger sign-in requirements and report authentication failures in sanitized Cloud diagnostics.
+- Bound Responses setup time per attempt, preserve failure headers on stalled bodies and collect late steering before continuation sends.
 
 ## [2.5.0] - 2026-12-14
 

@@ -81,7 +81,8 @@ struct CodexResponsesCompactionTransport {
             logger.debug(.network, "Streamed compaction request payload.",
                 metadata: ["payload": sanitizedResponsesJSONString(from: body)])
         }
-        let (bytes, response) = try await urlSession.bytes(for: request)
+        let setup = CodexResponseSetup(request)
+        let (bytes, response) = try await setup.open(request, using: urlSession)
         defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else {
             throw AgentRuntimeError(code: .responsesCompactInvalidResponse, message: "Invalid compaction response.")
@@ -89,13 +90,7 @@ struct CodexResponsesCompactionTransport {
         await rateLimitObserver(CodexRateLimitParser.headers(response))
         guard (200..<300).contains(response.statusCode) else {
             let limit = min(configuration.maximumResponseBytes ?? Int.max, AgentStoreLimits.maximumResponseErrorBodyByteCount)
-            var data = Data()
-            if limit > 0 {
-                for try await byte in bytes {
-                    data.append(byte)
-                    if data.count == limit { break }
-                }
-            }
+            let data = try await setup.errorBody(bytes, limit: limit, truncate: true)
             throw AgentRuntimeError.httpFailure(response: response, body: data, prefix: "responses_compact",
                 message: "The ChatGPT compaction request failed with status \(response.statusCode): \(sanitizedResponsesJSONString(from: data))")
         }

@@ -15,6 +15,7 @@ function reason(status: number, code: string | undefined, type: string | undefin
   if (code === "content_policy_violation" || code === "content_filter") return "content_policy";
   if (code === "insufficient_quota" || code === "usage_limit_reached" ||
       type === "insufficient_quota" || type === "usage_limit_reached") return "quota_exceeded";
+  if (status === 403 && code === "daybreak_red_strong_session_required") return "authentication";
   if (status === 401 || code === "invalid_api_key" || code === "invalid_authentication" ||
       code === "authentication_error" || type === "authentication_error") return "authentication";
   if (status === 403 || code === "permission_denied" || code === "insufficient_permissions" || type === "permission_error") return "permission_denied";
