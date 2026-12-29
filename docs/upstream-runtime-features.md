@@ -155,36 +155,34 @@ events remain answer-text events; reasoning summaries are separate.
 
 ### Reasoning summary sections
 
-Summaries are off by default. Enable them when configuring the Responses backend.
+Summaries are off by default. Enabling them uses legacy incremental delivery.
 
 ```swift
-var configuration = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
-// Set this to false before creating the backend to use legacy partial deltas.
-configuration.enableConcurrentReasoningSummaries = true
+let configuration = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
 let backend = CodexResponsesBackend(configuration: configuration)
 ```
 
-On the standard ChatGPT Codex and OpenAI Responses routes, enabling summaries
-requests `reasoning.summary = "auto"` and defaults to
-`stream_options.reasoning_summary_delivery = "sequential_cutoff"`. The provider
-can produce summaries concurrently with generation. The SDK displays each
-completed section once while its reasoning item is active. It ignores partial
-text and late completions in this mode. A discovered model with
-`supports_reasoning_summary_parameter: false` receives neither setting.
+Consume `AgentTurnProgress.content` separately from answer text. In legacy
+mode, `response.reasoning_summary_part.added` produces
+`.reasoningSummarySectionBreak(itemID:summaryIndex:)`, including index zero
+when supplied. Append each `.reasoningSummaryDelta(itemID:summaryIndex:delta:)`
+to its matching section. CodexKitUI inserts a blank line between sections.
+Update exhaustive switches over `AgentProgress` to handle the new case.
 
-Consume `AgentTurnProgress.content` separately from answer text. The first
-completed section arrives as `.reasoningSummaryDelta(itemID:summaryIndex:delta:)`.
-Subsequent sections emit `.reasoningSummarySectionBreak(itemID:summaryIndex:)`
-just before the text. Group by item ID and section index. CodexKitUI inserts a
-blank line between sections. Update exhaustive switches over `AgentProgress`
-to handle the new case.
+To opt into concurrent delivery, also set
+`configuration.enableConcurrentReasoningSummaries = true` on a mutable
+configuration before creating the backend. On standard ChatGPT Codex and
+OpenAI Responses routes, this adds
+`stream_options.reasoning_summary_delivery = "sequential_cutoff"` to the
+summary request. The SDK displays each completed section once for the active
+reasoning item, emitting a break before each section with index above zero.
+It ignores partial and late text in this mode. A provider that sends only
+partial text may show no summaries, so use legacy mode for that provider.
 
-Custom endpoints and configurations with concurrent delivery disabled use
-legacy streaming. Each `response.reasoning_summary_part.added` signals a
-section start, which may include index zero. Text can arrive in several
-deltas. The SDK ignores the matching text-done event in this mode. Choose
-legacy streaming for endpoints that only emit partial text. Models can omit
-summaries entirely. These events expose provider summaries only.
+Custom endpoints retain legacy delivery. If discovery reports
+`supports_reasoning_summary_parameter: false`, the SDK omits both summary
+settings. Models can omit summaries entirely. These events expose provider
+summaries only.
 
 `CodexKitUI.AgentRuntimeStore` exposes `latestProgress` and `rateLimits`, and
 provides `steer(_:)` and `interrupt()` helpers for the selected thread.

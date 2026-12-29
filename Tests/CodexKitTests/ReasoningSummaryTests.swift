@@ -13,6 +13,28 @@ final class ReasoningSummaryTests: XCTestCase {
     private let finish = #"{"type":"response.output_item.done","item":{"type":"reasoning","id":"r","summary":[],"encrypted_content":"opaque"}}"#
     private let end = #"{"type":"response.completed","response":{"id":"response"}}"#
 
+    private var concurrentConfiguration: CodexResponsesBackendConfiguration {
+        var config = CodexResponsesBackendConfiguration(enableReasoningSummaries: true, requestRetryPolicy: .disabled)
+        config.enableConcurrentReasoningSummaries = true
+        return config
+    }
+
+    func testSummaryDefaultsPreserveLegacyRequests() throws {
+        let defaults = CodexResponsesBackendConfiguration()
+        XCTAssertFalse(defaults.enableReasoningSummaries)
+        for config in [defaults, .init(enableReasoningSummaries: true),
+                       .init(model: .gpt63Astra, enableReasoningSummaries: true)] {
+            XCTAssertFalse(config.enableConcurrentReasoningSummaries)
+            let factory = CodexResponsesRequestFactory(configuration: config, encoder: JSONEncoder())
+            let request = try factory.buildURLRequest(threadConfiguration: config.defaultThreadConfiguration,
+                instructions: "", responseContract: nil, threadID: "t", items: [], tools: [], session: demoSession())
+            let body = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(request.httpBody))
+            XCTAssertNil(body.objectValue?["stream_options"])
+            XCTAssertEqual(body.objectValue?["reasoning"]?.objectValue?["summary"],
+                config.enableReasoningSummaries ? .string("auto") : nil)
+        }
+    }
+
     func testDeliveryRequiresSummariesOnStandardRoute() throws {
         for (url, standard) in [("https://chatgpt.com/backend-api/codex", true), ("https://api.openai.com/v1", true),
                                 ("https://example.test/v1", false), ("https://chatgpt.com/custom", false)] {
@@ -20,7 +42,7 @@ final class ReasoningSummaryTests: XCTestCase {
                 for concurrent in [true, false] {
                     var config = CodexResponsesBackendConfiguration(baseURL: try XCTUnwrap(URL(string: url)),
                         enableReasoningSummaries: enabled)
-                    XCTAssertTrue(config.enableConcurrentReasoningSummaries)
+                    XCTAssertFalse(config.enableConcurrentReasoningSummaries)
                     config.enableConcurrentReasoningSummaries = concurrent
                     let factory = CodexResponsesRequestFactory(configuration: config, encoder: JSONEncoder())
                     for compact in [true, false] {
@@ -50,7 +72,7 @@ final class ReasoningSummaryTests: XCTestCase {
             #"{"type":"response.output_item.done","item":{"id":"a","type":"message","role":"assistant","content":[{"type":"output_text","text":"Answer"}]}}"#,
             end
         ]
-        let result = try await run(events, configuration: .init(enableReasoningSummaries: true))
+        let result = try await run(events, configuration: concurrentConfiguration)
         XCTAssertEqual(result.progress, [
             .reasoningSummaryDelta(itemID: "r", summaryIndex: 0, delta: "first"),
             .reasoningSummarySectionBreak(itemID: "r", summaryIndex: 1),
@@ -62,10 +84,10 @@ final class ReasoningSummaryTests: XCTestCase {
     }
 
     func testLegacyPartsAndDeltasUseActiveIDWithoutDuplicatingDone() async throws {
-        var config = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
-        config.enableConcurrentReasoningSummaries = false
-        let custom = CodexResponsesBackendConfiguration(baseURL: URL(string: "https://example.test")!,
+        let config = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
+        var custom = CodexResponsesBackendConfiguration(baseURL: URL(string: "https://example.test")!,
             enableReasoningSummaries: true)
+        custom.enableConcurrentReasoningSummaries = true
         for settings in [config, custom] {
             let result = try await run([start, part, delta, done, finish, end], configuration: settings)
             XCTAssertEqual(result.progress, [.reasoningSummarySectionBreak(itemID: "r", summaryIndex: 1),
@@ -78,7 +100,7 @@ final class ReasoningSummaryTests: XCTestCase {
         let legacy = Data("{}".utf8)
         let cutoff = Data(#"{"stream_options":{"reasoning_summary_delivery":"sequential_cutoff"}}"#.utf8)
         for (body, expected) in [(legacy, "partial"), (cutoff, "second")] {
-            var tracker = CodexReasoningSummaries(configuration: .init(enableReasoningSummaries: body == legacy),
+            var tracker = CodexReasoningSummaries(configuration: body == legacy ? concurrentConfiguration : .init(),
                 frozenBody: body)
             var text = ""
             for line in [start, delta, done] {
@@ -92,12 +114,12 @@ final class ReasoningSummaryTests: XCTestCase {
             #"{"type":"response.output_item.added","sequence_number":2,"item":{"type":"reasoning","id":"r"}}"#,
             #"{"type":"response.output_item.added","sequence_number":1,"item":{"type":"reasoning","id":"old"}}"#,
             done, end
-        ], configuration: .init(enableReasoningSummaries: true))
+        ], configuration: concurrentConfiguration)
         XCTAssertEqual(result.progress.count, 2)
     }
 
     func testAccountCatalogCanDisableSummaryRequests() async throws {
-        let backend = CodexResponsesBackend(configuration: .init(model: .gpt63Astra, enableReasoningSummaries: true),
+        let backend = CodexResponsesBackend(configuration: concurrentConfiguration,
             urlSession: makeTestURLSession())
         let catalog = #"{"models":[{"slug":"gpt-6.3-astra","supports_reasoning_summary_parameter":false}]}"#
         await TestURLProtocol.enqueue(.init(body: Data(catalog.utf8)))
@@ -108,7 +130,7 @@ final class ReasoningSummaryTests: XCTestCase {
             XCTAssertNil(body.objectValue?["reasoning"]?.objectValue?["summary"])
             XCTAssertNil(body.objectValue?["stream_options"])
         }))
-        let stream = try await backend.beginTurn(thread: .init(id: "t"), history: [], message: Request(text: "Go"),
+        let stream = try await backend.beginTurn(thread: .init(id: "t", configuration: .init(model: .gpt63Astra)), history: [], message: Request(text: "Go"),
             instructions: "", responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: demoSession())
         for try await _ in stream.events {}
         let other = await backend.samplingConfiguration(for: "another-model", session: demoSession())
@@ -123,8 +145,7 @@ final class ReasoningSummaryTests: XCTestCase {
             #"{"type":"response.output_item.done","output_index":1,"item":{"id":"a","type":"message","role":"assistant","content":[{"type":"output_text","text":"Answer"}]}}"#,
             end]
         await TestURLProtocol.enqueue(.init(body: Data(events.map { "data: \($0)\n\n" }.joined().utf8)))
-        let backend = CodexResponsesBackend(configuration: .init(enableReasoningSummaries: true,
-            requestRetryPolicy: .disabled), urlSession: makeTestURLSession())
+        let backend = CodexResponsesBackend(configuration: concurrentConfiguration, urlSession: makeTestURLSession())
         let runtime = try AgentRuntime(configuration: .init(sessionProvider: DesignReadOnlyProvider(),
             backend: backend, approvalPresenter: AutoApprovalPresenter(), stateStore: InMemoryRuntimeStateStore()))
         let store = AgentRuntimeStore(runtime: runtime)
@@ -139,7 +160,7 @@ final class ReasoningSummaryTests: XCTestCase {
         -> (progress: [AgentProgress], answers: [String], history: [JSONValue]) {
         let backend = CodexResponsesBackend(configuration: configuration, urlSession: makeTestURLSession())
         await TestURLProtocol.enqueue(.init(body: Data(events.map { "data: \($0)\n\n" }.joined().utf8)))
-        let stream = try await backend.beginTurn(thread: .init(id: "t"), history: [], message: Request(text: "Go"),
+        let stream = try await backend.beginTurn(thread: .init(id: "t", configuration: .init(model: .gpt63Astra)), history: [], message: Request(text: "Go"),
             instructions: "", responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: demoSession())
         var progress: [AgentProgress] = []
         var answers: [String] = []

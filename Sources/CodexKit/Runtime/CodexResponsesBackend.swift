@@ -19,8 +19,8 @@ public struct CodexResponsesBackendConfiguration: Sendable {
     public let extraHeaders: [String: String]
     public fileprivate(set) var enableReasoningSummaries: Bool
     /// When summaries are enabled, request completed sections on standard OpenAI routes.
-    /// Set to false for legacy incremental summary deltas.
-    public var enableConcurrentReasoningSummaries: Bool = true
+    /// Defaults to false so enabling summaries preserves legacy incremental delivery.
+    public var enableConcurrentReasoningSummaries: Bool = false
     /// Request encrypted output tokens for subsequent turns on supported OpenAI endpoints.
     /// Off by default. Turning this off does not erase or suppress previously saved output.
     public var enableOutputTokenReplay: Bool = false
