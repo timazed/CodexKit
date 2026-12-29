@@ -55,6 +55,7 @@ struct ResponsesRequestBody: Encodable {
     let store: Bool
     let stream: Bool
     let include: [IncludedField]
+    var clientMetadata: [String: String]? = nil
     let promptCacheKey: String?
 
     enum CodingKeys: String, CodingKey {
@@ -69,6 +70,7 @@ struct ResponsesRequestBody: Encodable {
         case store
         case stream
         case include
+        case clientMetadata = "client_metadata"
         case promptCacheKey = "prompt_cache_key"
     }
 }
@@ -196,18 +198,18 @@ enum WorkingHistoryItem: Sendable {
                 ]))
             }
 
+        case .user:
+            content = message.parts.map { part in
+                switch part {
+                case .text(let text):
+                    return .object(["type": ResponsesContentType.inputText.jsonValue, "text": .string(text)])
+                case .image(let image):
+                    return image.responsesInputImage
+                }
+            }
         default:
             if !message.text.isEmpty {
-                content.append(.object([
-                    "type": ResponsesContentType.inputText.jsonValue,
-                    "text": .string(message.text),
-                ]))
-            }
-
-            if message.role == .user {
-                content.append(contentsOf: message.images.map { image in
-                    image.responsesInputImage
-                })
+                content.append(.object(["type": ResponsesContentType.inputText.jsonValue, "text": .string(message.text)]))
             }
         }
 

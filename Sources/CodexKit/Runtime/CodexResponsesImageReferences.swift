@@ -12,6 +12,20 @@ enum CodexResponsesImageReferences {
         try items.map(externalize)
     }
 
+    /// Imported snapshots can contain raw Responses items even though live turns
+    /// already replace their image bytes. Require a disk-backed owner before saving.
+    static func persistedContext(_ state: AgentThreadContextState) throws -> AgentProviderContext? {
+        guard let context = state.providerContext, context.providerID == CodexResponsesProviderState.providerID,
+              var payload = context.payload.objectValue, let items = payload["items"]?.arrayValue else {
+            return state.providerContext
+        }
+        let references = try externalize(items)
+        guard references != items else { return context }
+        try validate(references, using: attachments(in: state.effectiveMessages))
+        payload["items"] = .array(references)
+        return AgentProviderContext(providerID: context.providerID, payload: .object(payload))
+    }
+
     static func restore(
         _ items: [JSONValue],
         using attachments: [AgentImageAttachment]
@@ -73,7 +87,7 @@ enum CodexResponsesImageReferences {
             var transformedKeys = Set<String>()
             if let imageURL = object["image_url"]?.stringValue,
                let attachment = AgentImageAttachment(dataURLString: imageURL) {
-                object["image_url"] = .string(dataURLPrefix + digest(attachment.data))
+                object["image_url"] = .string(dataURLKey(attachment.data))
                 transformedKeys.insert("image_url")
             }
             if let base64 = object["b64_json"]?.stringValue,
@@ -169,6 +183,8 @@ enum CodexResponsesImageReferences {
         AgentRuntimeError(code: .responsesMissingPersistedImage,
             message: "A persisted Responses image reference could not be resolved.")
     }
+
+    static func dataURLKey(_ data: Data) -> String { dataURLPrefix + digest(data) }
 
     private static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

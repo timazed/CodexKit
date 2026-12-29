@@ -26,6 +26,7 @@ extension AgentRuntime {
         var assistantMessages: [AgentMessage] = []
         var sawStructuredCommit = false
         var sawOneShotResponse = false
+        var pendingReply: AgentMessage?
         var currentTurnID: String?
         var currentTurnStartedAt: Date?
         var stagedProviderContext: AgentProviderContext?
@@ -120,8 +121,12 @@ extension AgentRuntime {
                         }
                     }
                     if let oneShotValidation, message.phase != .commentary {
-                        try await oneShotValidation.validate(message)
                         sawOneShotResponse = true
+                        if oneShotValidation.finalize != nil {
+                            pendingReply = message
+                            break
+                        }
+                        try await oneShotValidation.validate(message)
                     }
                     let isDuplicate = storesTurnState ? try await hasCommittedMessage(
                         id: message.id,
@@ -201,7 +206,7 @@ extension AgentRuntime {
                         currentTurnID: currentTurnID
                     )
                     guard storesTurnState else { break }
-                    if output != nil { stagedProviderContext = context; break }
+                    if output != nil || oneShotValidation?.finalize != nil { stagedProviderContext = context; break }
                     updateProviderContext(context, for: threadID)
                     try await persistState()
 
@@ -220,7 +225,11 @@ extension AgentRuntime {
                     if let oneShotValidation, !sawOneShotResponse {
                         throw AgentRuntimeError.structuredOutputMissing(formatName: oneShotValidation.format.name)
                     }
-                    let outputMessage = try await output?.finish()
+                    var outputMessage = try await output?.finish()
+                    if let pendingReply, let finalize = oneShotValidation?.finalize {
+                        outputMessage = try await finalize(pendingReply)
+                        try await validateActiveAuthentication(session)
+                    }
                     if let outputMessage, storesTurnState,
                        try await hasCommittedMessage(id: outputMessage.id, in: threadID) {
                         throw AgentOutputError.protocolViolation("The output message identity was already committed in another turn.")

@@ -137,6 +137,37 @@ final class ImageAvailabilityPortTests: XCTestCase {
         XCTAssertEqual(CodexResponsesProviderState(context: context)?.items.first, message([image("missing")]))
     }
 
+    func testSteeringDuringContinuationPreparationRebuildsOnlyThatPass() async throws {
+        let checker = SteeringImageStore()
+        var configuration = CodexResponsesBackendConfiguration(maximumModelPasses: 2)
+        configuration.imageAvailabilityChecker = checker
+        let backend = CodexResponsesBackend(configuration: configuration, urlSession: makeTestURLSession())
+        let context = CodexResponsesProviderState(items: [message([image("file")])]).agentProviderContext
+        await TestURLProtocol.enqueue(.init(body: Data("""
+        data: {"type":"response.output_item.done","item":{"type":"function_call","name":"lookup","call_id":"one","arguments":"{}"}}
+
+        data: {"type":"response.completed","response":{"id":"opening"}}
+
+        """.utf8)))
+        await TestURLProtocol.enqueue(.init(body: completed, inspect: { wire in
+            let json = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(try requestBodyData(for: wire)))
+            let content = json.objectValue?["input"]?.arrayValue?.last?.objectValue?["content"]?.arrayValue
+            XCTAssertEqual(content?.first?.objectValue?["text"], .string("late input"))
+        }))
+        let stream = try await backend.beginTurn(thread: .init(id: "t"), history: [], providerContext: context,
+            message: Request(text: "start"), instructions: "", responseFormat: nil, streamedStructuredOutput: nil,
+            tools: [.init(name: "lookup", description: "lookup", inputSchema: .object([:]))], session: demoSession())
+        var accepted = 0
+        for try await event in stream.events {
+            if case let .toolRoundRequested(round) = event, let call = round.calls.first {
+                await checker.install(stream)
+                try await stream.submitToolResult(.success(invocation: call, text: "ok"), for: call.id)
+            }
+            if case .userMessageAccepted = event { accepted += 1 }
+        }
+        XCTAssertEqual(accepted, 1)
+    }
+
     func testCancellationIsNotConvertedIntoSuccessfulPreparation() async throws {
         let gate = GatedStore()
         let items = [message([image("file")])]
@@ -253,4 +284,16 @@ private actor GatedStore: AgentImageAvailabilityChecking {
         if !entered { await withCheckedContinuation { entry = $0 } }
     }
     func release() { gate?.resume(returning: false); gate = nil }
+}
+
+private actor SteeringImageStore: AgentImageAvailabilityChecking {
+    private var stream: AgentTurnStream?
+    func install(_ stream: AgentTurnStream) { self.stream = stream }
+    func isResolvable(fileID: String) async throws -> Bool {
+        if let stream {
+            self.stream = nil
+            try await stream.steer(.init(threadID: "t", role: .user, text: "late input"))
+        }
+        return true
+    }
 }

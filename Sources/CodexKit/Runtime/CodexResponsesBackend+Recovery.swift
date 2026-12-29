@@ -29,7 +29,7 @@ public struct AgentStructuredRecoveryAdapter: Sendable {
         }
         if !sections.isEmpty { items.append(.developerMessage(sections.joined(separator: "\n\n"))) }
         if request.hasVisibleContent {
-            items.append(.userMessage(.init(threadID: thread.id, role: .user, text: request.text, images: request.images)))
+            items.append(.userMessage(request.userMessage(in: thread.id)))
         }
         let wire = try CodexResponsesRequestFactory(configuration: config, encoder: JSONEncoder()).buildURLRequest(
             threadConfiguration: thread.configuration ?? config.defaultThreadConfiguration, instructions: instructions,

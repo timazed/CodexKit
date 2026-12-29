@@ -117,6 +117,37 @@ final class CodexUpstreamSupportTests: XCTestCase {
         XCTAssertTrue(other.isEmpty)
     }
 
+    func testResponseCatalogHintsRespectScopeAndRevalidateOnNextDiscovery() async throws {
+        let backend = backend()
+        let catalog = #"{"models":[{"slug":"gpt-5.6-sol","model_etag":"row1"}]}"#
+        await TestURLProtocol.enqueue(.init(headers: ["ETag": "all1"], body: Data(catalog.utf8)))
+        let initial = try await backend.listModels(session: session())
+
+        func observe(_ headers: [String: String]) async throws -> CodexModelCatalogSnapshot {
+            await enqueue([completed], headers: headers)
+            let stream = try await begin(backend)
+            for try await _ in stream.events {}
+            return try await backend.listModels(session: session(), policy: .cachedOnly)
+        }
+
+        let match = try await observe(["X-Model-Etag": "row1"])
+        XCTAssertEqual(match.fetchedAt, initial.fetchedAt)
+        XCTAssertFalse(match.isStale)
+        let full = try await observe(["X-Models-Etag": "all1", "X-Model-Etag": "row2"])
+        XCTAssertFalse(full.isStale)
+        let mismatch = try await observe(["X-Model-Etag": "row2"])
+        XCTAssertTrue(mismatch.isStale)
+        await TestURLProtocol.enqueue(.init(statusCode: 304, body: Data(), inspect: { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "all1")
+        }))
+        let refreshed = try await backend.listModels(session: session())
+        XCTAssertFalse(refreshed.isStale)
+        let retained = try await observe(["X-Model-Etag": "row1"])
+        XCTAssertFalse(retained.isStale)
+        let changed = try await observe(["X-Models-Etag": "all2", "X-Model-Etag": "row1"])
+        XCTAssertTrue(changed.isStale)
+    }
+
     func testModelDiscoveryCachesRevalidatesAndSeparatesAccounts() async throws {
         let backend = backend()
         let catalog = #"{"models":[{"slug":"future","display_name":"Future","description":"New","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"high"},{"effort":"future_effort"}],"input_modalities":["text"],"context_window":500000,"visibility":"list","supports_parallel_tool_calls":true}]}"#

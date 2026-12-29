@@ -38,7 +38,7 @@ extension AgentRuntime {
             "response_format": responseContract?.format.name ?? "",
         ])
         let userMessage = !request.isEphemeral && request.hasVisibleContent
-            ? AgentMessage(threadID: threadID, role: .user, text: request.text, images: request.images) : nil
+            ? request.userMessage(in: threadID) : nil
         let prepared = PreparedTurn(thread: thread, request: request, responseContract: responseContract,
             execution: execution, userMessage: userMessage, priorHistory: request.isEphemeral ? [] : effectiveHistory(for: threadID))
         var persistedPreparation = false

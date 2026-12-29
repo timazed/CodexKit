@@ -45,6 +45,7 @@ struct CodexResponsesTurnRunner {
         pendingToolResults: PendingToolResults,
         supportsImageDetailOriginal: Bool? = nil,
         control: CodexTurnControl = CodexTurnControl(),
+        catalogObserver: @escaping @Sendable (HTTPURLResponse) async -> Void = { _ in },
         rateLimitObserver: @escaping @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in },
         streamReady: @escaping @Sendable () async -> Void = {},
         continuation: AgentEventChannel<AgentBackendEvent>
@@ -62,6 +63,7 @@ struct CodexResponsesTurnRunner {
             logger: logger,
             maximumBufferedEvents: configuration.maximumBufferedEvents,
             responseBudget: CodexResponseBudget(maximumBytes: configuration.maximumResponseBytes),
+            catalogObserver: catalogObserver,
             rateLimitObserver: rateLimitObserver
         )
         self.toolOutputAdapter = CodexResponsesToolOutputAdapter(urlSession: urlSession)
@@ -149,16 +151,7 @@ struct CodexResponsesTurnRunner {
         }
         workingHistory.append(contentsOf: developerMessages(for: newMessage))
         if newMessage.hasVisibleContent {
-            workingHistory.append(
-                .userMessage(
-                    AgentMessage(
-                        threadID: threadID,
-                        role: .user,
-                        text: newMessage.text,
-                        images: newMessage.images
-                    )
-                )
-            )
+            workingHistory.append(.userMessage(newMessage.userMessage(in: threadID)))
         }
         return workingHistory
     }
@@ -241,15 +234,20 @@ struct CodexResponsesTurnRunner {
             state.passNumber += 1
             state.usageRequestID = UUID().uuidString
             nextPass = try await runTurnPassWithRetry(state: &state)
-            let messages = await control.drain(closeIfEmpty: nextPass == .completed)
-            if !messages.isEmpty {
-                for message in messages {
-                    state.workingHistory.append(.userMessage(message))
-                    try await continuation.yield(.userMessageAccepted(message))
-                }
+            if try await absorbSteering(&state, closeIfEmpty: nextPass == .completed) {
                 nextPass = .needsAnotherPass
             }
         }
+    }
+
+    private func absorbSteering(_ state: inout TurnRunState, closeIfEmpty: Bool) async throws -> Bool {
+        let messages = await control.drain(closeIfEmpty: closeIfEmpty)
+        for message in messages {
+            state.availableAttachments.append(contentsOf: message.images)
+            state.workingHistory.append(.userMessage(message))
+            try await continuation.yield(.userMessageAccepted(message))
+        }
+        return !messages.isEmpty
     }
 
     func runTurnPassWithRetry(
@@ -259,7 +257,14 @@ struct CodexResponsesTurnRunner {
         // Build one request per pass. Retries replay the same request, while a new pass
         // is only started after tool output mutates the working history.
         let lease = try await authenticationContext?.resolve() ?? session
-        let request = try await makeRequest(for: state, session: lease)
+        var request = try await makeRequest(for: state, session: lease)
+        // Image checks may suspend. Rebuild a continuation before its first transmission only.
+        if state.passNumber > 1 {
+            while try await absorbSteering(&state, closeIfEmpty: false) {
+                try Task.checkCancellation()
+                request = try await makeRequest(for: state, session: lease)
+            }
+        }
         logger.debug(
             .network,
             "Starting backend turn pass.",

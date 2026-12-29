@@ -43,6 +43,8 @@ public struct AgentContextCompactionConfiguration: Codable, Hashable, Sendable {
     public var visibility: AgentContextCompactionVisibility
     public var strategy: AgentContextCompactionStrategy
     public var trigger: AgentContextCompactionTrigger
+    /// Estimate original-detail images by pixel dimensions. Nil preserves legacy estimates.
+    public var estimateOriginalImageTokens: Bool?
 
     public init(
         isEnabled: Bool = false,

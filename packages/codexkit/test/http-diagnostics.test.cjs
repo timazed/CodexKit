@@ -53,6 +53,16 @@ for (const [mode, make, prepare, withPrompt] of modes) {
     assert.equal(calls[0].redirect, 'manual');
   });
 
+  test(mode + ' requires stronger sign-in without leaking provider text', async () => {
+    const code = 'daybreak_red_strong_session_required';
+    const { run, calls } = make({ fetch: async () => http({ error: { code, message: 'private detail' } }, { status: 403 }) });
+    const result = await failure(run);
+    assert.equal(result.providerReason, 'authentication');
+    assert.equal(result.providerCode, code);
+    assert.equal(JSON.stringify(result).includes('private detail'), false);
+    assert.equal(calls.length, 1);
+  });
+
   for (const contentType of [undefined, 'text/plain', 'text/html', 'application/octet-stream', 'APPLICATION/JSON']) {
     test(`${mode}: diagnostics survive Content-Type ${contentType}`, async () => {
       const result = await failure(make({ fetch: async () => http(fixture, {

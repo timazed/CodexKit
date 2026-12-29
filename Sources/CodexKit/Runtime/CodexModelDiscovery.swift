@@ -95,8 +95,10 @@ extension AgentRuntime {
 
 struct CodexModelCacheEntry: Sendable {
     let models: [CodexAvailableModel]
-    let fetchedAt: Date
+    var fetchedAt: Date
     let etag: String?
+    let modelETags: [String: String]
+    var needsRefresh = false
 }
 
 extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateLimitProviding {
@@ -106,9 +108,10 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
         let cacheKey = session.binding.cacheKey
         catalogAccountID = cacheKey
         let cached = modelCatalogs[cacheKey]
-        let fresh = cached.map { Date().timeIntervalSince($0.fetchedAt) < 300 } ?? false
+        let fresh = cached.map { !$0.needsRefresh && Date().timeIntervalSince($0.fetchedAt) < 300 } ?? false
         if case .cachedOnly = policy { return cachedSnapshot(cached, stale: !fresh) }
         if case .preferCached = policy, fresh { return cachedSnapshot(cached, stale: false) }
+        let denial = catalogDenials[cacheKey]
         do {
             var components = URLComponents(url: configuration.baseURL.appendingPathComponent("models"),
                                            resolvingAgainstBaseURL: false)!
@@ -120,22 +123,32 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
             request.setValue(configuration.originator, forHTTPHeaderField: "originator")
             request.setValue(cached?.etag, forHTTPHeaderField: "If-None-Match")
             for (key, value) in configuration.extraHeaders { request.setValue(value, forHTTPHeaderField: key) }
-            let (bytes, response) = try await urlSession.bytes(for: request)
+            let setup = CodexResponseSetup(request)
+            let (bytes, response) = try await setup.open(request, using: urlSession)
+            defer { bytes.task.cancel() }
             guard let response = response as? HTTPURLResponse else {
                 throw AgentRuntimeError(code: .modelsInvalidResponse, message: "Invalid model catalog response.")
             }
+            if [401, 403].contains(response.statusCode) {
+                catalogDenials[cacheKey] = UUID()
+                modelCatalogs[cacheKey] = nil
+                await rateLimitStore.update(CodexRateLimitParser.headers(response), accountID: cacheKey)
+                let body = try await setup.errorBody(bytes, limit: AgentStoreLimits.maximumResponseErrorBodyByteCount, truncate: true)
+                throw AgentRuntimeError.httpFailure(response: response, body: body, prefix: "models",
+                    message: "Model discovery requires account access.")
+            }
             await rateLimitStore.update(CodexRateLimitParser.headers(response), accountID: cacheKey)
+            guard catalogDenials[cacheKey] == denial else { throw CancellationError() }
             if response.statusCode == 304, let cached {
-                let updated = CodexModelCacheEntry(models: cached.models, fetchedAt: Date(), etag: cached.etag)
+                var updated = cached
+                updated.fetchedAt = Date()
+                updated.needsRefresh = false
                 modelCatalogs[cacheKey] = updated
                 return cachedSnapshot(updated, stale: false)
             }
             guard (200..<300).contains(response.statusCode) else {
-                var errorBody = Data()
-                for try await byte in bytes {
-                    if errorBody.count == AgentStoreLimits.maximumResponseErrorBodyByteCount { break }
-                    errorBody.append(byte)
-                }
+                let errorBody = try await setup.errorBody(bytes, limit: AgentStoreLimits.maximumResponseErrorBodyByteCount,
+                    truncate: true)
                 throw AgentRuntimeError.httpFailure(response: response, body: errorBody, prefix: "models",
                     message: "Model discovery failed with status \(response.statusCode).")
             }
@@ -146,13 +159,15 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
                 }
                 data.append(byte)
             }
-            let models = try Self.decodeModels(data)
+            guard catalogDenials[cacheKey] == denial else { throw CancellationError() }
+            let (models, tags) = try Self.decodeCatalog(data)
             let entry = CodexModelCacheEntry(models: models, fetchedAt: Date(),
-                                            etag: response.value(forHTTPHeaderField: "ETag"))
+                                            etag: response.value(forHTTPHeaderField: "ETag"), modelETags: tags)
             modelCatalogs[cacheKey] = entry
             return .init(models: models, source: .remote, fetchedAt: entry.fetchedAt, isStale: false)
         } catch {
             try Task.checkCancellation()
+            if catalogDenials[cacheKey] != denial || error is CancellationError { throw error }
             if case .refresh = policy { throw error }
             if let error = error as? AgentRuntimeError, error.code == AgentRuntimeError.unauthorized().code { throw error }
             return cachedSnapshot(cached, stale: true)
@@ -169,16 +184,22 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
     }
 
     static func decodeModels(_ data: Data) throws -> [CodexAvailableModel] {
+        try decodeCatalog(data).models
+    }
+
+    private static func decodeCatalog(_ data: Data) throws -> (models: [CodexAvailableModel], tags: [String: String]) {
         let value = try JSONDecoder().decode(JSONValue.self, from: data)
         guard let models = value.objectValue?["models"]?.arrayValue else {
             throw AgentRuntimeError(code: .modelsInvalidCatalog, message: "Model catalog has no models array.")
         }
+        var tags: [String: String] = [:]
         var seen: Set<String> = []
         var catalog: [CodexAvailableModel] = []
         catalog.reserveCapacity(models.count)
         for model in models {
             guard let m = model.objectValue, let slug = m["slug"]?.stringValue,
                   !slug.isEmpty, seen.insert(slug).inserted else { continue }
+            tags[slug] = m["model_etag"]?.stringValue
             let identifier = CodexModel(rawValue: slug)
             let known = identifier.info
             let levels: [ReasoningEffort]
@@ -221,7 +242,22 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
                 supportsImageDetailOriginal: m["supports_image_detail_original"] == .bool(true)
             ))
         }
-        return catalog
+        return (catalog, tags)
+    }
+
+    // Defer network work to the next discovery call so inference never waits for /models.
+    func observeCatalogHint(_ response: HTTPURLResponse, model: String, cacheKey: String) {
+        guard var entry = modelCatalogs[cacheKey] else { return }
+        if let tag = response.value(forHTTPHeaderField: "x-models-etag"), !tag.isEmpty {
+            entry.needsRefresh = tag != entry.etag
+            if !entry.needsRefresh { entry.fetchedAt = Date() }
+        } else if let tag = response.value(forHTTPHeaderField: "x-model-etag"), !tag.isEmpty,
+                  entry.models.contains(where: { $0.id == model }), entry.modelETags[model] != tag {
+            entry.needsRefresh = true
+        } else {
+            return
+        }
+        modelCatalogs[cacheKey] = entry
     }
 }
 

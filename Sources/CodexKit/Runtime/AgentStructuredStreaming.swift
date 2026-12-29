@@ -16,6 +16,8 @@ public struct AgentStructuredStreamingOptions: Codable, Sendable, Hashable {
 public struct AgentStructuredOutputMetadata: Codable, Hashable, Sendable {
     public let formatName: String
     public let payload: JSONValue
+    /// True only when the host supplied a validated local replacement.
+    public internal(set) var locallyRepaired: Bool?
 
     public init(
         formatName: String,

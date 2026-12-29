@@ -4,6 +4,56 @@
 import XCTest
 
 final class RuntimeAttachmentRecoveryTests: XCTestCase {
+    func testIdenticalOrderedImagesShareDiskFileUntilLastReferenceIsDeleted() async throws {
+        for name in ["runtime.sqlite", "runtime.realm"] {
+            let fixture = try makeFixture(storeName: name)
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            func open() throws -> any RuntimeStateStoring {
+                if name.hasSuffix("realm") { return try RealmRuntimeStateStore(url: fixture.storeURL) }
+                return try SQLiteRuntimeStateStore(url: fixture.storeURL)
+            }
+            let data = Data("pixel-body-must-stay-out-of-the-database".utf8)
+            let thread = AgentThread(id: "sharing")
+            let parts: [AgentInputPart] = [.text("Before 🐝"), .image(.png(data, id: "one")),
+                                           .text("After"), .image(.png(data, id: "two"))]
+            let request = Request(parts: parts)
+            let first = request.userMessage(in: thread.id)
+            let second = Request(parts: [.image(.png(data, id: "three")), .text("again")]).userMessage(in: thread.id)
+            let records = [first, second].enumerated().map { index, message in
+                AgentHistoryRecord(id: message.id, sequenceNumber: index + 1,
+                                   createdAt: message.createdAt, item: .message(message))
+            }
+            let store = try open()
+            let imported = CodexResponsesProviderState(items: [WorkingHistoryItem.userMessage(first).jsonValue])
+            let context = AgentThreadContextState(threadID: thread.id, effectiveMessages: [first],
+                providerContext: imported.agentProviderContext)
+            try await store.saveState(.init(threads: [thread], historyByThread: [thread.id: records],
+                contextStateByThread: [thread.id: context]))
+            let sidecar = RuntimeAttachmentStore(rootURL: fixture.attachmentRootURL)
+            XCTAssertEqual(try storageKeyCount(in: sidecar), 1)
+            let file = try Data(contentsOf: fixture.storeURL)
+            XCTAssertNil(file.range(of: data))
+            XCTAssertNil(file.range(of: Data(data.base64EncodedString().utf8)))
+            let restored = try await open().loadState()
+            guard case let .message(saved)? = restored.historyByThread[thread.id]?.first?.item else {
+                return XCTFail("Missing restored message")
+            }
+            XCTAssertEqual(saved.parts, parts)
+            let savedState = try XCTUnwrap(CodexResponsesProviderState(context: restored.contextStateByThread[thread.id]?.providerContext))
+            XCTAssertNotEqual(savedState.items, imported.items)
+            XCTAssertEqual(try CodexResponsesImageReferences.restore(savedState.items, using: saved.images), imported.items)
+            try await store.apply([.redactHistoryItems(threadID: thread.id, itemIDs: [first.id], reason: nil)])
+            XCTAssertEqual(try storageKeyCount(in: sidecar), 1)
+            let remaining = try await open().loadState()
+            guard case let .message(last)? = remaining.historyByThread[thread.id]?.last?.item else {
+                return XCTFail("Missing retained message")
+            }
+            XCTAssertEqual(last.parts, second.parts)
+            try await store.apply([.deleteThread(threadID: thread.id)])
+            XCTAssertEqual(try storageKeyCount(in: sidecar), 0)
+        }
+    }
+
     func testSQLitePreparationRemovesPromotionThatNeverReachedTheDatabase() async throws {
         let fixture = try makeFixture(storeName: "runtime.sqlite")
         defer { try? FileManager.default.removeItem(at: fixture.directory) }

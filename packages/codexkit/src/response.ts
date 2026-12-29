@@ -10,9 +10,10 @@ function identifier(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 && value.length <= 1024 && /^[\x21-\x7e]+$/.test(value) ? value : undefined;
 }
 
-export function providerFailure(error: unknown): Pick<ErrorDetails, "providerCode"> {
+export function providerFailure(error: unknown): Pick<ErrorDetails, "providerCode" | "providerReason"> {
   if (!isObject(error)) return {};
   const code = providerCode(error.code);
+  if (code === "daybreak_red_strong_session_required") return { providerCode: code, providerReason: "authentication" };
   return code ? { providerCode: code } : {};
 }
 

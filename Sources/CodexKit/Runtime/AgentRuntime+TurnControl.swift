@@ -31,13 +31,21 @@ extension AgentRuntime {
     /// The accepted message is committed when the backend consumes it.
     public func steer(_ text: String, images: [AgentImageAttachment] = [], in threadID: String,
                       expectedTurnID: String) async throws {
+        try await steer(Request(text: text, images: images), in: threadID, expectedTurnID: expectedTurnID)
+    }
+
+    public func steer(parts: [AgentInputPart], in threadID: String, expectedTurnID: String) async throws {
+        try await steer(Request(parts: parts), in: threadID, expectedTurnID: expectedTurnID)
+    }
+
+    private func steer(_ request: Request, in threadID: String, expectedTurnID: String) async throws {
         guard let execution = activeTurnExecutions[threadID], !execution.isFinishing, execution.turnID == expectedTurnID,
               let stream = execution.stream else { throw inactiveTurnError() }
         guard !execution.outputStarted else { throw AgentOutputError.protocolViolation("Steering is unavailable after structured output begins.") }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else {
+        guard request.hasVisibleContent else {
             throw AgentRuntimeError.invalidMessageContent()
         }
-        try await stream.steer(.init(threadID: threadID, role: .user, text: text, images: images))
+        try await stream.steer(request.userMessage(in: threadID))
     }
 
     /// Requests cooperative cancellation, including while waiting for a tool or approval.

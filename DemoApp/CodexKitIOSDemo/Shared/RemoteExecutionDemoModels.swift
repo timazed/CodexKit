@@ -85,6 +85,7 @@ enum RemoteDemoPreparedRequest {
             "strict": true, "schema": ["type": "object", "properties": ["message": ["type": "string"]],
                 "required": ["message"], "additionalProperties": false]]
         body = try JSONSerialization.data(withJSONObject: [
+            "client_metadata": ["originator": "codex_cli_rs"],
             "model": model, "instructions": "Return a short confirmation of the requested demonstration.",
             "input": [["type": "message", "role": "user", "content": [["type": "input_text", "text": prompt]]]],
             "tools": [], "tool_choice": "none", "store": false, "stream": true,

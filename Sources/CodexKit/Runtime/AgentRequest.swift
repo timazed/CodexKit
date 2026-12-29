@@ -12,8 +12,9 @@ public enum AgentSkillSelection: Codable, Hashable, Sendable {
 }
 
 public struct Request: Codable, Hashable, Sendable {
-    public var text: String
-    public var images: [AgentImageAttachment]
+    public var text: String { didSet { inputLayout = nil } }
+    public var images: [AgentImageAttachment] { didSet { inputLayout = nil } }
+    var inputLayout: AgentInputLayout?
     /// Host-owned correlation identifier. CodexKit stores it with durable
     /// memory-application attribution but never sends it to the model.
     public var clientRequestID: String?
@@ -213,7 +214,7 @@ public struct Request: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case selectionPurpose, modelOverride, modelRequirements, webSearch
         case text
-        case images
+        case images, inputLayout
         case clientRequestID
         case executionMode
         case context
@@ -227,6 +228,10 @@ public struct Request: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         text = try container.decode(String.self, forKey: .text)
         images = try container.decodeIfPresent([AgentImageAttachment].self, forKey: .images) ?? []
+        inputLayout = try container.decodeIfPresent(AgentInputLayout.self, forKey: .inputLayout)
+        if let inputLayout, inputLayout.expand(text: text, images: images) == nil {
+            throw DecodingError.dataCorruptedError(forKey: .inputLayout, in: container, debugDescription: "Invalid input order")
+        }
         clientRequestID = try container.decodeIfPresent(String.self, forKey: .clientRequestID)
         executionMode = try container.decodeIfPresent(RequestExecutionMode.self, forKey: .executionMode) ?? .threaded
         context = try container.decodeIfPresent(CompiledRequestContext.self, forKey: .context)

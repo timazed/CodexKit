@@ -77,6 +77,25 @@ final class ProviderBudgetFailureTests: XCTestCase {
         XCTAssertTrue(client.shouldRetry(overload, policy: policy))
     }
 
+    func testStrongerSignInFailureEndsStreamBeforeLaterSuccess() async throws {
+        let code = "daybreak_red_strong_session_required"
+        for event in [
+            #"{"type":"error","error":{"code":"daybreak_red_strong_session_required"}}"#,
+            #"{"type":"response.failed","response":{"error":{"code":"daybreak_red_strong_session_required"}}}"#
+        ] {
+            await TestURLProtocol.enqueue(.init(body: Data("""
+            data: \(event)
+
+            data: {"type":"response.completed","response":{"id":"unexpected"}}
+
+            """.utf8)))
+            let error = try await failure()
+            XCTAssertEqual(error.http?.providerCode, code)
+            XCTAssertEqual(error.retry?.isRetryable, false)
+            XCTAssertFalse(AgentRecoveryRetryPolicy(retryableProviderCodes: [code]).canReplace(error))
+        }
+    }
+
     func testStreamedAccessProgramDenialCannotBecomeCompletion() async throws {
         await TestURLProtocol.enqueue(.init(body: Data("""
         data: {"type":"response.failed","response":{"error":{"code":"unsupported_access_program","headers":{"Retry-After":"0"}}}}
