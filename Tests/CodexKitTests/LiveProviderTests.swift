@@ -8,6 +8,48 @@ import XCTest
 
 /// Explicitly opt in; ordinary CI never reads a real account or uses its quota.
 final class LiveProviderTests: XCTestCase {
+    func testLiveOutputTokenReplay() async throws {
+        guard ProcessInfo.processInfo.environment["CODEXKIT_LIVE_OUTPUT_REPLAY"] == "1" else {
+            throw XCTSkip("Set CODEXKIT_LIVE_OUTPUT_REPLAY=1 for the two-turn GPT-6.3 Astra replay probe.")
+        }
+        let session = try currentSession()
+        let thread = AgentThread(id: UUID().uuidString)
+        let marker = String(UUID().uuidString.prefix(8))
+        func turn(_ prompt: String, context: AgentProviderContext?) async throws -> AgentProviderContext {
+            var config = CodexResponsesBackendConfiguration(model: .gpt63Astra, reasoningEffort: .low,
+                streamIdleTimeout: 45, requestRetryPolicy: .disabled, maximumModelPasses: 1,
+                maximumResponseBytes: 1_024 * 1_024)
+            if context == nil { config.enableOutputTokenReplay = true }
+            let backend = CodexResponsesBackend(configuration: config)
+            let stream = try await backend.beginTurn(thread: thread, history: [], providerContext: context,
+                message: Request(text: prompt), instructions: "Reply only with the requested marker.",
+                responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: session)
+            var saved: AgentProviderContext?
+            var reply = ""
+            for try await event in stream.events {
+                switch event {
+                case let .assistantMessageCompleted(message): reply = message.text
+                case let .providerContextUpdated(_, updated): saved = updated
+                default: break
+                }
+            }
+            XCTAssertEqual(reply.trimmingCharacters(in: .whitespacesAndNewlines), marker)
+            return try XCTUnwrap(saved)
+        }
+
+        let first = try await turn("Repeat this exact marker: \(marker)", context: nil)
+        let items = try XCTUnwrap(first.payload.objectValue?["items"]?.arrayValue)
+        let message = try XCTUnwrap(items.last { item in
+            item.objectValue?["type"] == .string("message") && item.objectValue?["role"] == .string("assistant")
+        })
+        let ciphertext = message.objectValue?["encrypted_content"]?.stringValue
+        XCTAssertTrue(ciphertext?.isEmpty == false, "The provider did not supply assistant output ciphertext.")
+        let restored = try JSONDecoder().decode(AgentProviderContext.self, from: JSONEncoder().encode(first))
+        let next = try await turn("Repeat the exact marker from the previous turn.", context: restored)
+        XCTAssertTrue(next.payload.objectValue?["items"]?.arrayValue?.contains(message) == true,
+                      "Resuming with default settings lost the original assistant item.")
+    }
+
     func testLiveStreamingOutputFormats() async throws {
         let session = try currentSession()
         let backend = CodexResponsesBackend(configuration: .init(enableWebSearch: false, enableImageGeneration: false,

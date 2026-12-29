@@ -59,7 +59,18 @@ CODEXKIT_RUN_LIVE_TESTS=1 swift test --filter LiveProviderTests
 
 These tests look for a current session in the known SDK (`CodexKit.ChatGPTSession` / `default`) and demo (`AssistantRuntimeDemoApp.ChatGPTSession` / `AssistantRuntimeDemoApp`) Keychain entries on this Mac. An explicit `CODEXKIT_LIVE_KEYCHAIN_SERVICE` or `CODEXKIT_LIVE_KEYCHAIN_ACCOUNT` override restricts lookup to the supplied entry. A missing/expired session skips the checks; no test initiates sign-in or refresh or prints credentials.
 
-The first test sends a small plain request and a structured request with an in-memory transcript. The image test uses a generated red PNG and a random marker, then compacts remotely, reopens a temporary SQLite/Realm store, and asks the model to recall the marker and color. It exercises client-managed and server-managed state with each adapter. Passing requires retaining context; the later prompt/schema does not reveal the marker or color. Temporary database files are removed after the test. Tools, web search, and image generation remain disabled. Requests have one model pass and a 60-second runtime deadline; compact requests use a 45-second timeout. The image test permits up to 8 MiB per response.
+For a separate two-request GPT-6.3 Astra replay check using the Mac demo session, run
+
+```sh
+CODEXKIT_RUN_LIVE_TESTS=1 CODEXKIT_LIVE_OUTPUT_REPLAY=1 \
+  CODEXKIT_LIVE_KEYCHAIN_SERVICE=CodexKitMacDemo.ApplicationSession \
+  CODEXKIT_LIVE_KEYCHAIN_ACCOUNT=demo \
+  swift test --filter LiveProviderTests.testLiveOutputTokenReplay
+```
+
+The first request enables output token replay and checks for nonempty ciphertext on the assistant message. The second uses a fresh backend with default settings and a serialized round trip of the provider context. It checks that the original item survives and the model repeats a random marker. This verifies request acceptance and continuity. The client cannot tell how the server used the tokens internally. A skipped test gives no evidence of provider support.
+
+The plain completion test sends a small plain request and a structured request with an in-memory transcript. The image test uses a generated red PNG and a random marker, then compacts remotely, reopens a temporary SQLite/Realm store, and asks the model to recall the marker and color. It exercises client-managed and server-managed state with each adapter. Passing requires retaining context; the later prompt/schema does not reveal the marker or color. Temporary database files are removed after the test. Tools, web search, and image generation remain disabled. Requests have one model pass and a 60-second runtime deadline; compact requests use a 45-second timeout. The image test permits up to 8 MiB per response.
 
 A complete run uses up to 14 small provider requests, including four remote compactions. A session saved on an iPhone or simulator is not automatically available to a test process on the Mac. The demo's separate device verifier checks plain/structured completion; the full image/compaction matrix currently runs through the Mac package tests. A skipped or inaccessible-session check is not evidence of live-provider compatibility.
 
