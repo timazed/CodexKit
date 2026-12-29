@@ -7,6 +7,7 @@ import type { Authentication, ExecutionLimits, JsonValue, PreparedRequest } from
 export interface ValidatedRequest {
   readonly body: Uint8Array<ArrayBuffer>;
   readonly headers: Readonly<Record<string, string>>;
+  readonly sequentialCutoff: boolean;
   readonly format: "text" | "json_schema";
   readonly schema?: JsonValue;
 }
@@ -51,6 +52,7 @@ export function prepareRequest(input: PreparedRequest, limits: ExecutionLimits):
   return {
     body,
     headers: { session_id: input.sessionId, "x-client-request-id": input.clientRequestId, originator: input.originator },
+    sequentialCutoff: isObject(value.stream_options) && value.stream_options.reasoning_summary_delivery === "sequential_cutoff",
     format: format.type,
     ...(format.type === "json_schema" ? { schema: format.schema! } : {}),
   };

@@ -17,7 +17,10 @@ public struct CodexResponsesBackendConfiguration: Sendable {
     public let originator: String
     public let streamIdleTimeout: TimeInterval
     public let extraHeaders: [String: String]
-    public let enableReasoningSummaries: Bool
+    public fileprivate(set) var enableReasoningSummaries: Bool
+    /// When summaries are enabled, request completed sections on standard OpenAI routes.
+    /// Defaults to false so enabling summaries preserves legacy incremental delivery.
+    public var enableConcurrentReasoningSummaries: Bool = false
     /// Request encrypted output tokens for subsequent turns on supported OpenAI endpoints.
     /// Off by default. Turning this off does not erase or suppress previously saved output.
     public var enableOutputTokenReplay: Bool = false
@@ -261,7 +264,7 @@ public actor CodexResponsesBackend: AgentBackend {
         catalogAccountID = session.binding.cacheKey
         let model = thread.configuration?.model ?? configuration.model
         return CodexResponsesTurnSession(
-            configuration: configuration,
+            configuration: samplingConfiguration(for: model, session: session),
             logger: logger,
             instructions: instructions,
             responseContract: responseContract,
@@ -280,6 +283,15 @@ public actor CodexResponsesBackend: AgentBackend {
             },
             supportsImageDetailOriginal: supportsImageDetailOriginal(for: model, session: session)
         ).stream
+    }
+
+    func samplingConfiguration(for model: String, session: ChatGPTSession) -> CodexResponsesBackendConfiguration {
+        guard configuration.enableReasoningSummaries,
+              modelCatalogs[session.binding.cacheKey]?.models.first(where: { $0.model.rawValue == model })?
+                .supportsReasoningSummaryParameter == false else { return configuration }
+        var effective = configuration
+        effective.enableReasoningSummaries = false
+        return effective
     }
 
     func supportsImageDetailOriginal(for model: String, session: ChatGPTSession) -> Bool {

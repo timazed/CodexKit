@@ -59,6 +59,8 @@ CODEXKIT_RUN_LIVE_TESTS=1 swift test --filter LiveProviderTests
 
 These tests look for a current session in the known SDK (`CodexKit.ChatGPTSession` / `default`) and demo (`AssistantRuntimeDemoApp.ChatGPTSession` / `AssistantRuntimeDemoApp`) Keychain entries on this Mac. An explicit `CODEXKIT_LIVE_KEYCHAIN_SERVICE` or `CODEXKIT_LIVE_KEYCHAIN_ACCOUNT` override restricts lookup to the supplied entry. A missing/expired session skips the checks; no test initiates sign-in or refresh or prints credentials.
 
+To compare reasoning summary delivery modes, set `CODEXKIT_RUN_LIVE_TESTS=1` and `CODEXKIT_LIVE_SUMMARIES=1` and run `swift test --filter LiveProviderTests.testLiveSummaryDelivery`. The probe makes up to two GPT-6.3 Astra requests, checks the request options and answer, and prints only summary event counts. Zero events means delivery could not be observed for that request. To use an authorized standard file-backed login on macOS, set `CODEXKIT_LIVE_SUMMARY_FILE_HOME` to the absolute Codex home under the same restrictions as the replay probe below.
+
 For a separate two-request GPT-6.3 Astra replay check using the Mac demo session, run
 
 ```sh

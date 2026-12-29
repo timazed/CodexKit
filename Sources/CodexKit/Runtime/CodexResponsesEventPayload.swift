@@ -19,7 +19,17 @@ struct CodexResponsesEventPayload: Decodable {
         logsResponsePayload = discriminator?.logsResponsePayload == true
         let sequenceNumber = discriminator == .rateLimits
             ? nil : try container.decodeIfPresent(Int.self, forKey: .sequenceNumber)
-        if type == "response.metadata" {
+        if discriminator == .outputItemAdded {
+            let item = try ItemPayload(from: decoder).item
+            let object = item?.rawValue.objectValue
+            let id = object?["type"] == .string("reasoning") ? object?["id"]?.stringValue : nil
+            event = .init(kind: item?.startedProgress.map(CodexResponsesStreamEvent.Kind.progress) ?? .other,
+                sequenceNumber: sequenceNumber, summaryEvent: .activeItem(id))
+        } else if discriminator == .reasoningSummaryTextDelta || discriminator == .reasoningSummaryTextDone ||
+                    discriminator == .reasoningSummaryPartAdded {
+            let payload = try ReasoningPayload(from: decoder)
+            event = .init(kind: .other, sequenceNumber: sequenceNumber, summaryEvent: payload.signal(for: discriminator))
+        } else if type == "response.metadata" {
             let object = try? [String: JSONValue](from: decoder)
             event = .init(kind: .other, safetyRecourse: AgentSafetyRecourse.parse(object?["metadata"]),
                 sequenceNumber: sequenceNumber)
@@ -60,8 +70,6 @@ struct CodexResponsesEventPayload: Decodable {
         case .rateLimits:
             let object = try [String: JSONValue](from: decoder)
             return .rateLimits([CodexRateLimitParser.event(object)])
-        case .outputItemAdded:
-            return try ItemPayload(from: decoder).item?.startedProgress.map(CodexResponsesStreamEvent.Kind.progress) ?? .other
         case .outputItemDone:
             let payload = try ItemPayload(from: decoder)
             guard let item = payload.item else { return .other }
@@ -71,10 +79,8 @@ struct CodexResponsesEventPayload: Decodable {
             guard let delta = payload.delta else { return .other }
             if let id = payload.itemID { return .identifiedTextDelta(messageID: id, contentIndex: payload.contentIndex ?? 0, text: delta) }
             return .assistantTextDelta(delta)
-        case .reasoningSummaryTextDelta:
-            let payload = try ReasoningPayload(from: decoder)
-            guard let itemID = payload.itemID, let delta = payload.delta else { return .other }
-            return .progress(.reasoningSummaryDelta(itemID: itemID, summaryIndex: payload.summaryIndex ?? 0, delta: delta))
+        case .outputItemAdded, .reasoningSummaryTextDelta, .reasoningSummaryTextDone, .reasoningSummaryPartAdded:
+            return .other // Routed before ordinary events so delivery can follow the request mode.
         case .webSearchInProgress:
             return try SearchPayload(from: decoder).progress(status: .inProgress)
         case .webSearchSearching:
@@ -161,10 +167,26 @@ struct CodexResponsesEventPayload: Decodable {
     private struct ReasoningPayload: Decodable {
         let itemID: String?
         let delta: String?
+        let text: String?
         let summaryIndex: Int?
 
+        func signal(for type: ResponsesEventType?) -> CodexSummaryEvent? {
+            switch type {
+            case .reasoningSummaryPartAdded:
+                guard let summaryIndex else { return nil }
+                return .part(itemID, summaryIndex)
+            case .reasoningSummaryTextDelta:
+                guard let delta else { return nil }
+                return .delta(itemID, summaryIndex ?? 0, delta)
+            case .reasoningSummaryTextDone:
+                guard let itemID, let summaryIndex, let text else { return nil }
+                return .done(itemID, summaryIndex, text)
+            default: return nil
+            }
+        }
+
         enum CodingKeys: String, CodingKey {
-            case delta
+            case delta, text
             case itemID = "item_id"
             case summaryIndex = "summary_index"
         }

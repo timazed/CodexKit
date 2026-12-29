@@ -403,10 +403,13 @@ struct CodexResponsesTurnRunner {
         do {
             let stream = try await streamClient.streamEvents(request: request)
             await streamReady()
-            for try await event in stream {
+            var summaries = CodexReasoningSummaries(configuration: configuration,
+                frozenBody: AgentStructuredRecoveryContext.current?.frozenBody)
+            for try await var event in stream {
                 if let sequence = event.sequenceNumber, let previous = observation.lastSequenceNumber, sequence <= previous {
                     continue
                 }
+                summaries.route(&event)
                 observation.observe(event)
                 switch event.kind {
                 case let .completed(usage, _):

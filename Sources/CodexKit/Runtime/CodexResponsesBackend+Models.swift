@@ -56,6 +56,7 @@ struct ResponsesRequestBody: Encodable {
     let store: Bool
     let stream: Bool
     let include: [IncludedField]
+    var streamOptions: [String: String]? = nil
     var clientMetadata: [String: String]? = nil
     let promptCacheKey: String?
 
@@ -71,6 +72,7 @@ struct ResponsesRequestBody: Encodable {
         case store
         case stream
         case include
+        case streamOptions = "stream_options"
         case clientMetadata = "client_metadata"
         case promptCacheKey = "prompt_cache_key"
     }
@@ -383,6 +385,7 @@ struct CodexResponsesStreamEvent: Sendable {
     var kind: Kind
     var safetyRecourse: AgentSafetyRecourse? = nil
     let sequenceNumber: Int?
+    var summaryEvent: CodexSummaryEvent? = nil
     var completedOutput: [StreamItem]? = nil
     var terminalUsage: AgentUsage? = nil
 }

@@ -6,9 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-29
+
 ### Added
 
+- Expose reasoning summary sections through `AgentProgress.reasoningSummarySectionBreak` and separate them in CodexKitUI and the iOS demo.
+- Support optional concurrent reasoning summaries on standard OpenAI routes. Enable both `enableReasoningSummaries` and `enableConcurrentReasoningSummaries` to receive completed sections instead of incremental text. Models can omit summaries.
 - Add experimental encrypted output token replay to the Swift Responses backend. Set `enableOutputTokenReplay` to `true` to opt in. Existing configurations keep requesting reasoning ciphertext only.
+
+### Upgrading
+
+- Select Swift package version `2.7.0`. Summaries stay disabled by default. Enabling summaries alone preserves legacy incremental delivery.
+- Update exhaustive `AgentProgress` switches to handle `.reasoningSummarySectionBreak(itemID:summaryIndex:)`.
+- Concurrent delivery and encrypted output replay depend on provider support. No manual storage migration is required. The independently published Cloud package remains at `0.2.6`.
 
 ## [2.6.0] - 2026-12-29
 
@@ -880,7 +890,8 @@ This prerelease adds account names, host-managed sessions, and execution handles
 - Refactored demo app into smaller Swift files for clearer ownership and readability.
 - Updated README docs with production setup guidance and end-to-end examples.
 
-[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/timazed/CodexKit/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/timazed/CodexKit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/timazed/CodexKit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/timazed/CodexKit/compare/v2.3.0...v2.4.0

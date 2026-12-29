@@ -21,6 +21,8 @@ public struct CodexAvailableModel: Codable, Hashable, Sendable, Identifiable {
     public let hidden: Bool
     public let supportsParallelToolCalls: Bool?
     public let supportsImageDetailOriginal: Bool?
+    /// Nil when discovery did not report this capability.
+    public fileprivate(set) var supportsReasoningSummaryParameter: Bool?
 
     public init(model: CodexModel, displayName: String, summary: String,
                 defaultReasoningEffort: ReasoningEffort, supportedReasoningEfforts: [ReasoningEffort],
@@ -233,14 +235,18 @@ extension CodexResponsesBackend: AgentBackendModelDiscovering, AgentBackendRateL
                 return Int(exactly: n)
             }()
             let parallel: Bool? = { if case let .bool(b) = m["supports_parallel_tool_calls"] { return b }; return nil }()
-            catalog.append(CodexAvailableModel(
+            var entry = CodexAvailableModel(
                 model: identifier, displayName: m["display_name"]?.stringValue ?? slug,
                 summary: m["description"]?.stringValue ?? "", defaultReasoningEffort: defaultEffort,
                 supportedReasoningEfforts: levels, inputModalities: modalities,
                 contextWindowTokenCount: context, hidden: m["visibility"]?.stringValue != "list",
                 supportsParallelToolCalls: parallel,
                 supportsImageDetailOriginal: m["supports_image_detail_original"] == .bool(true)
-            ))
+            )
+            if case let .bool(supported) = m["supports_reasoning_summary_parameter"] {
+                entry.supportsReasoningSummaryParameter = supported
+            }
+            catalog.append(entry)
         }
         return (catalog, tags)
     }

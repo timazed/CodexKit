@@ -4,6 +4,7 @@ import Foundation
 struct DemoTurnActivity {
     var title = "Preparing a reply"
     var reasoningSummary = ""
+    var lastSummaryItem: String?
     var runningTools: [String: String] = [:]
     var peakConcurrentTools = 0
     var notice: String?
@@ -79,9 +80,17 @@ extension AgentDemoViewModel {
             activity.title = phase == .finalAnswer ? "Writing the answer" : "Working on your request"
         case let .messageCompleted(_, phase):
             if phase == .finalAnswer { activity.title = "Finishing" }
-        case let .reasoningSummaryDelta(_, _, delta):
+        case .reasoningSummarySectionBreak:
             activity.title = "Thinking"
-            activity.reasoningSummary = String((activity.reasoningSummary + delta).suffix(4_000))
+            activity.lastSummaryItem = nil
+        case let .reasoningSummaryDelta(id, _, delta):
+            activity.title = "Thinking"
+            if !delta.isEmpty {
+                let separate = !activity.reasoningSummary.isEmpty && activity.lastSummaryItem != id
+                let text = separate ? "\n\n" + delta : delta
+                activity.reasoningSummary = String((activity.reasoningSummary + text).suffix(4_000))
+                activity.lastSummaryItem = id
+            }
         case let .webSearch(_, status, _):
             activity.title = status == .completed ? "Search complete" : "Searching the web"
         }

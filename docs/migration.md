@@ -4,6 +4,12 @@
 
 Use these notes when upgrading from 1.x or earlier 2.0 alpha snapshots. Release history remains in the changelog.
 
+## Stable 2.7.0
+
+Select Swift package version `2.7.0`. Reasoning summaries remain disabled by default. Existing callers that set `enableReasoningSummaries: true` retain legacy incremental delivery. Handle `.reasoningSummarySectionBreak(itemID:summaryIndex:)` in exhaustive `AgentProgress` switches. The first section can have index zero. See [reasoning summary sections](upstream-runtime-features.md#reasoning-summary-sections).
+
+Concurrent summaries and [encrypted output token replay](backend-configuration.md#encrypted-output-token-replay-experimental) each require a separate opt-in. Both depend on provider support. No manual storage migration is required.
+
 ## Stable 2.6.0
 
 Select Swift package version `2.6.0`. Existing requests keep their text-first ordering. Use `Request(parts:)` to interleave text and images. [Messaging](messaging.md) covers ordered inputs and optional local repair for structured responses. Set `estimateOriginalImageTokens` to `true` to use image dimensions when estimating original-detail input costs.

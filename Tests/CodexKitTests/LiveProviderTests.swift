@@ -3,30 +3,89 @@ import CodexKitRealm
 import CodexKitSQLite
 import CoreGraphics
 import ImageIO
+import os
 import UniformTypeIdentifiers
 import XCTest
 
 /// Explicitly opt in; ordinary CI never reads a real account or uses its quota.
 final class LiveProviderTests: XCTestCase {
+    private func probeSession(homeKey: String) async throws -> ChatGPTSession {
+        #if os(macOS)
+        let environment = ProcessInfo.processInfo.environment
+        if environment["CODEXKIT_RUN_LIVE_TESTS"] == "1",
+           let home = environment[homeKey], home.hasPrefix("/") {
+            let source = CodexLocalSessionSource(configuration: {
+                .init(codexHome: URL(fileURLWithPath: home, isDirectory: true), storage: .file)
+            })
+            return try await source.discover()
+        }
+        #endif
+        return try currentSession()
+    }
+
+    func testLiveSummaryDelivery() async throws {
+        guard ProcessInfo.processInfo.environment["CODEXKIT_LIVE_SUMMARIES"] == "1" else {
+            throw XCTSkip("Set CODEXKIT_LIVE_SUMMARIES=1 for the two GPT-6.3 Astra summary probes.")
+        }
+        let session = try await probeSession(homeKey: "CODEXKIT_LIVE_SUMMARY_FILE_HOME")
+        for cutoff in [true, false] {
+            let wire = OSAllocatedUnfairLock(initialState: [String: Int]())
+            let sink = AnyAgentLogSink { entry in
+                guard let text = entry.metadata["payload"],
+                      let json = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)).objectValue else { return }
+                if entry.message == "Responses request payload." {
+                    let mode = json["stream_options"]?.objectValue?["reasoning_summary_delivery"]
+                    XCTAssertEqual(mode, cutoff ? .string("sequential_cutoff") : nil)
+                    XCTAssertEqual(json["reasoning"]?.objectValue?["summary"], .string("auto"))
+                } else if entry.message == "Responses stream payload.",
+                          let type = json["type"]?.stringValue,
+                          ["response.reasoning_summary_part.added", "response.reasoning_summary_text.delta",
+                           "response.reasoning_summary_text.done"].contains(type) {
+                    wire.withLock { $0[type, default: 0] += 1 }
+                }
+            }
+            var config = CodexResponsesBackendConfiguration(model: .gpt63Astra, reasoningEffort: .medium,
+                streamIdleTimeout: 60, enableReasoningSummaries: true, requestRetryPolicy: .disabled,
+                maximumModelPasses: 1, maximumResponseBytes: 2_097_152,
+                logging: .init(minimumLevel: .verbose, categories: [.network], sink: sink))
+            config.enableConcurrentReasoningSummaries = cutoff
+            let backend = CodexResponsesBackend(configuration: config)
+            let prompt = "How many integers from 1 through 10000 inclusive are divisible by exactly two of 3, 5 and 7? Verify the count. Return only four digits."
+            let stream = try await backend.beginTurn(thread: .init(id: UUID().uuidString), history: [],
+                message: Request(text: prompt), instructions: "Answer with the number only.",
+                responseFormat: nil, streamedStructuredOutput: nil, tools: [], session: session)
+            var breaks = 0, chunks = 0, completed = false, correct = false
+            var sections = Set<AgentProgress>()
+            for try await event in stream.events {
+                switch event {
+                case let .progress(progress):
+                    switch progress.content {
+                    case .reasoningSummarySectionBreak: breaks += 1
+                    case let .reasoningSummaryDelta(id, index, delta):
+                        if !delta.isEmpty {
+                            chunks += 1
+                            sections.insert(.reasoningSummarySectionBreak(itemID: id, summaryIndex: index))
+                        }
+                    default: break
+                    }
+                case let .assistantMessageCompleted(message):
+                    correct = message.text.trimmingCharacters(in: .whitespacesAndNewlines) == "1142"
+                case .turnCompleted: completed = true
+                default: break
+                }
+            }
+            let counts = wire.withLock { $0 }
+            print("SUMMARY cutoff=\(cutoff) breaks=\(breaks) chunks=\(chunks) sections=\(sections.count) wire=\(counts)")
+            XCTAssertTrue(completed && correct)
+            if cutoff { XCTAssertEqual(chunks, sections.count) }
+        }
+    }
+
     func testLiveOutputTokenReplay() async throws {
         guard ProcessInfo.processInfo.environment["CODEXKIT_LIVE_OUTPUT_REPLAY"] == "1" else {
             throw XCTSkip("Set CODEXKIT_LIVE_OUTPUT_REPLAY=1 for the two-turn GPT-6.3 Astra replay probe.")
         }
-        let session: ChatGPTSession
-        #if os(macOS)
-        let environment = ProcessInfo.processInfo.environment
-        if environment["CODEXKIT_RUN_LIVE_TESTS"] == "1",
-           let home = environment["CODEXKIT_LIVE_REPLAY_FILE_HOME"], home.hasPrefix("/") {
-            let source = CodexLocalSessionSource(configuration: {
-                .init(codexHome: URL(fileURLWithPath: home, isDirectory: true), storage: .file)
-            })
-            session = try await source.discover()
-        } else {
-            session = try currentSession()
-        }
-        #else
-        session = try currentSession()
-        #endif
+        let session = try await probeSession(homeKey: "CODEXKIT_LIVE_REPLAY_FILE_HOME")
         let thread = AgentThread(id: UUID().uuidString)
         let marker = String(UUID().uuidString.prefix(8))
         func turn(_ prompt: String, context: AgentProviderContext?) async throws -> AgentProviderContext {

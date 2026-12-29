@@ -20,6 +20,8 @@ public struct AgentMessagePhase: RawRepresentable, Codable, Hashable, Sendable {
 public enum AgentProgress: Hashable, Sendable {
     case messageStarted(itemID: String, phase: AgentMessagePhase?)
     case messageCompleted(itemID: String, phase: AgentMessagePhase?)
+    /// A provider summary section starts here. Index zero starts the first section.
+    case reasoningSummarySectionBreak(itemID: String, summaryIndex: Int)
     case reasoningSummaryDelta(itemID: String, summaryIndex: Int, delta: String)
     case webSearch(itemID: String, status: AgentWebSearchStatus, action: JSONValue?)
 

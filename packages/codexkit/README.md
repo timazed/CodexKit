@@ -139,12 +139,14 @@ const result = await client.execute({
   authentication,
   signal: explicitCancellationSignal, // Optional; controlled by your integration.
   onProgress: async event => {
-    // Actual response.created, output_text.delta, or reasoning_summary_text.delta.
+    // Provider progress includes response creation, answer deltas and reasoning summary events.
     // Provisional content; do not commit this as the completed result.
     await forwardProgressToYourConsumer(event);
   },
 });
 ```
+
+The prepared body controls summary delivery. With `stream_options.reasoning_summary_delivery` set to `sequential_cutoff`, progress carries `response.reasoning_summary_text.done` with `text`, `itemId` and `summaryIndex` for each completed section of the active reasoning item. Use the index to separate sections. Other requests deliver `response.reasoning_summary_part.added` and `response.reasoning_summary_text.delta` for incremental display. Update exhaustive `ProgressEvent` switches to handle the new event types. The client forwards the prepared bytes unchanged.
 
 Progress callbacks are awaited for backpressure and may contain private content. A callback failure stops consumption with `progress_callback_failed`. Omitting the callback has no effect on execution. Cancelling the supplied signal aborts local transport; it does not prove provider-side cancellation. No generation deadline is imposed by the library.
 

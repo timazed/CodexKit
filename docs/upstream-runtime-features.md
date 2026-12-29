@@ -153,10 +153,36 @@ provider supplies them. It is optional, persists across all storage adapters,
 and preserves unknown future phase strings. Existing `assistantMessageDelta`
 events remain answer-text events; reasoning summaries are separate.
 
-Enable provider reasoning summaries with
-`CodexResponsesBackendConfiguration(enableReasoningSummaries: true)`. The
-backend requests `reasoning.summary = "auto"`; events depend on what the model
-actually supplies. Raw private reasoning is not exposed.
+### Reasoning summary sections
+
+Summaries are off by default. Enabling them uses legacy incremental delivery.
+
+```swift
+let configuration = CodexResponsesBackendConfiguration(enableReasoningSummaries: true)
+let backend = CodexResponsesBackend(configuration: configuration)
+```
+
+Consume `AgentTurnProgress.content` separately from answer text. In legacy
+mode, `response.reasoning_summary_part.added` produces
+`.reasoningSummarySectionBreak(itemID:summaryIndex:)`, including index zero
+when supplied. Append each `.reasoningSummaryDelta(itemID:summaryIndex:delta:)`
+to its matching section. CodexKitUI inserts a blank line between sections.
+Update exhaustive switches over `AgentProgress` to handle the new case.
+
+To opt into concurrent delivery, also set
+`configuration.enableConcurrentReasoningSummaries = true` on a mutable
+configuration before creating the backend. On standard ChatGPT Codex and
+OpenAI Responses routes, this adds
+`stream_options.reasoning_summary_delivery = "sequential_cutoff"` to the
+summary request. The SDK displays each completed section once for the active
+reasoning item, emitting a break before each section with index above zero.
+It ignores partial and late text in this mode. A provider that sends only
+partial text may show no summaries, so use legacy mode for that provider.
+
+Custom endpoints retain legacy delivery. If discovery reports
+`supports_reasoning_summary_parameter: false`, the SDK omits both summary
+settings. Models can omit summaries entirely. These events expose provider
+summaries only.
 
 `CodexKitUI.AgentRuntimeStore` exposes `latestProgress` and `rateLimits`, and
 provides `steer(_:)` and `interrupt()` helpers for the selected thread.
