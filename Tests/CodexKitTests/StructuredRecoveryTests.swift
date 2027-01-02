@@ -35,6 +35,29 @@ final class StructuredRecoveryTests: XCTestCase {
             maximumAttempts: maximumAttempts, expiresAt: expiresAt)
     }
 
+    func testRecoveryReopensWithRequestLimits() async throws {
+        for limit in [AgentExecutionLimit.duration, .responseBytes] {
+            let first = try runtime()
+            let thread = try await first.createThread()
+            let request = Request(text: "Synthetic", executionMode: .ephemeral, limits: .init(
+                maximumDuration: .limited(0.6),
+                maximumResponseBytes: limit == .responseBytes ? .limited(5) : .inherit))
+            let handle = try await first.prepareStructuredRecovery(request, in: thread.id,
+                response: RecoveryTestOutput.self, store: store)
+            let reopened = try runtime()
+            RecoveryProbeURLProtocol.configure([.init(body: created + delta, holdOpen: true)])
+            do {
+                _ = try await reopened.sendRecovering(handle, response: RecoveryTestOutput.self, store: store) { _ in true }
+                XCTFail("Expected limit")
+            } catch let failure as AgentRuntimeError {
+                XCTAssertEqual(failure.executionLimit, limit)
+                XCTAssertNotNil(failure.interruption?.stream)
+            }
+            XCTAssertEqual(RecoveryProbeURLProtocol.requests.count, 1)
+            RecoveryProbeURLProtocol.endHeldConnection()
+        }
+    }
+
     func testBeforeAndMidOutputAndLostTerminalRecoverWithOneValidatedReplacement() async throws {
         for prefix in [created, created + delta, created + message] {
             RecoveryProbeURLProtocol.configure([.init(body: prefix), .init(body: message + completed)])

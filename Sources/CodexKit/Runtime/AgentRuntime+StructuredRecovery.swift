@@ -11,6 +11,7 @@ extension AgentRuntime {
         previousOperationID: UUID? = nil
     ) async throws -> AgentStructuredRecoveryHandle {
         try Task.checkCancellation()
+        try request.limits?.validate()
         guard request.isEphemeral else { throw AgentRecoveryError.ephemeralRequired }
         guard request.hasContent else { throw AgentRuntimeError.invalidMessageContent() }
         guard [scope, hostJobID, inputRevision, contractVersion, request.selectionPurpose].compactMap({ $0 })
@@ -64,6 +65,7 @@ extension AgentRuntime {
         let lease = try store.acquire(handle)
         defer { withExtendedLifetime(lease) {} }
         var record = try store.load(handle)
+        try record.request.limits?.validate()
         let session = try await recoverySession(for: record)
         if let expectedContractVersion, expectedContractVersion != record.contractVersion {
             throw AgentRecoveryError.formatMismatch
@@ -105,14 +107,23 @@ extension AgentRuntime {
             control.cancellation.cancel()
         }
         let selectedBackend = responsesBackend
+        let deadline = AgentTurnBudget(limits: .unlimited)
         let operation = Task {
             try await withTaskCancellationHandler {
                 try await AgentAuthenticationContext.$current.withValue(context) {
-                    try await execution.run(response: response, decoder: decoder, backend: selectedBackend, session: session)
+                    try await AgentTurnBudget.$current.withValue(deadline) {
+                        try await execution.run(response: response, decoder: decoder, backend: selectedBackend, session: session)
+                    }
                 }
             } onCancel: { lifecycle.suspend() }
         }
         control.cancellation.install { operation.cancel() }
+        // A recovery invocation has its own lifetime, separate from ordinary turns.
+        let watchdog = Task {
+            guard let duration = record.request.limits?.maximumDuration.resolve(nil) else { return }
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+            if deadline.expire() { operation.cancel() }
+        }
         // Stop commands work across runtimes and processes, including while the host authorizes or waits.
         let monitor = Task {
             while !Task.isCancelled {
@@ -121,13 +132,21 @@ extension AgentRuntime {
             }
         }
         defer {
+            deadline.finish()
+            watchdog.cancel()
             monitor.cancel(); activity.end(); control.cancellation.clear(); control.finish()
             authenticatedExecutionControls.removeValue(forKey: control.id)
         }
         return try await withTaskCancellationHandler {
-            let value = try await operation.value
-            try lifecycle.check()
-            return value
+            do {
+                let value = try await operation.value
+                try deadline.acceptCompletion()
+                try lifecycle.check()
+                return value
+            } catch {
+                deadline.finish()
+                throw deadline.error ?? error
+            }
         } onCancel: {
             lifecycle.suspend()
             operation.cancel()

@@ -147,6 +147,7 @@ struct CodexResponsesEventStreamClient: Sendable {
     let decoder: JSONDecoder
     let logger: AgentLogger
     var maximumBufferedEvents = 64
+    var metrics: ResponsesStreamMetrics?
     var responseBudget: CodexResponseBudget?
     var catalogObserver: @Sendable (HTTPURLResponse) async -> Void = { _ in }
     var rateLimitObserver: @Sendable ([AgentRateLimitSnapshot]) async -> Void = { _ in }
@@ -206,6 +207,7 @@ struct CodexResponsesEventStreamClient: Sendable {
             let bodyData: Data
             do {
                 bodyData = try await setup.errorBody(bytes, limit: AgentStoreLimits.maximumResponseErrorBodyByteCount)
+                metrics?.received(bodyData.count)
             } catch let error as AgentRuntimeError {
                 throw AgentRuntimeError(code: error.code, message: error.message, http: .init(response: httpResponse))
             }
@@ -246,6 +248,15 @@ struct CodexResponsesEventStreamClient: Sendable {
                 defer { bytes.task.cancel() }
                 var parser = SSEEventParser()
                 var recourse = CodexSafetyRecourseState()
+                var pendingBytes = 0
+                var available = responseBudget?.availableBytes ?? Int.max
+                func flushBytes() throws {
+                    let count = pendingBytes
+                    pendingBytes = 0
+                    metrics?.received(count)
+                    try responseBudget?.consume(count)
+                    available -= count
+                }
 
                 do {
                     if !rateLimits.isEmpty {
@@ -254,8 +265,11 @@ struct CodexResponsesEventStreamClient: Sendable {
                     var lineBuffer = Data()
 
                     for try await byte in bytes {
+                        pendingBytes += 1
+                        if pendingBytes > available || pendingBytes == 4096 || byte == UInt8(ascii: "\n") {
+                            try flushBytes()
+                        }
                         if byte == UInt8(ascii: "\n") {
-                            try responseBudget?.consume(lineBuffer.count + 1)
                             var line = String(decoding: lineBuffer, as: UTF8.self)
                             if line.hasSuffix("\r") {
                                 line.removeLast()
@@ -284,7 +298,7 @@ struct CodexResponsesEventStreamClient: Sendable {
 
                     try Task.checkCancellation()
                     if !lineBuffer.isEmpty {
-                        try responseBudget?.consume(lineBuffer.count)
+                        try flushBytes()
                         var line = String(decoding: lineBuffer, as: UTF8.self)
                         if line.hasSuffix("\r") {
                             line.removeLast()
@@ -310,6 +324,8 @@ struct CodexResponsesEventStreamClient: Sendable {
                     )
                     continuation.finish()
                 } catch {
+                    // A retry must also pay for an unterminated line on disconnect.
+                    if pendingBytes > 0 { try? flushBytes() }
                     continuation.finish(throwing: error)
                 }
             }
@@ -447,6 +463,7 @@ struct CodexResponsesEventStreamClient: Sendable {
             )
             throw error
         }
+        metrics?.record(envelope)
         if envelope.type == "response.metadata" { return envelope.event }
         let logsResponsePayload = envelope.logsResponsePayload
         if envelope.isUnrecognizedErrorEvent, errorEventPolicy == .recognizedResponsesErrors { return nil }

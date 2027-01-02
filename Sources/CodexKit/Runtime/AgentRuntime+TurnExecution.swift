@@ -13,6 +13,7 @@ extension AgentRuntime {
 
     func prepareTurn(_ request: Request, in threadID: String, responseContract: AgentResponseContract?) async throws -> PreparedTurn {
         try Task.checkCancellation()
+        try request.limits?.validate()
         if let responseContract { try AgentJSONSchemaValidator.validateSchema(responseContract.format.schema) }
         guard request.hasContent else { throw AgentRuntimeError.invalidMessageContent() }
         try validateClientRequestID(request.clientRequestID)
@@ -77,7 +78,7 @@ extension AgentRuntime {
         let threadID = prepared.thread.id
         let cancellation = control.cancellation
         let budget = AgentTurnBudget(limits: turnLimits, executionID: prepared.execution?.id)
-        let duration = turnLimits.maximumDuration
+        let duration = (prepared.request.limits?.maximumDuration ?? .inherit).resolve(turnLimits.maximumDuration)
         let watchdog = Task {
             guard let duration else { return }
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
@@ -113,15 +114,17 @@ extension AgentRuntime {
                         resolvedInstructions: instructions, resolvedTurnSkills: skills, tools: tools, session: session,
                         responseFormat: prepared.responseContract?.textFormat)
                 }
-                let start = try await beginTurnWithUnauthorizedRecovery(
-                    thread: prepared.thread,
-                    history: prepared.storesTurnState
-                        ? historyBeforePendingMessage(in: threadID, pendingUserMessage: prepared.userMessage) : [],
-                    providerContext: prepared.storesTurnState ? providerContext(for: threadID) : nil,
-                    message: prepared.request, resolvedInstructions: instructions, resolvedTurnSkills: skills,
-                    pendingUserMessage: prepared.userMessage, responseContract: prepared.responseContract,
-                    tools: tools, session: session, allowsContextCompaction: prepared.storesTurnState,
-                    outputInstructions: output?.instructions)
+                let start = try await AgentTurnBudget.$current.withValue(budget) {
+                    try await beginTurnWithUnauthorizedRecovery(
+                        thread: prepared.thread,
+                        history: prepared.storesTurnState
+                            ? historyBeforePendingMessage(in: threadID, pendingUserMessage: prepared.userMessage) : [],
+                        providerContext: prepared.storesTurnState ? providerContext(for: threadID) : nil,
+                        message: prepared.request, resolvedInstructions: instructions, resolvedTurnSkills: skills,
+                        pendingUserMessage: prepared.userMessage, responseContract: prepared.responseContract,
+                        tools: tools, session: session, allowsContextCompaction: prepared.storesTurnState,
+                        outputInstructions: output?.instructions)
+                }
                 control.install(start.turnStream)
                 await control.readiness.resolve(.success(()))
                 try await initialEvents

@@ -5,6 +5,8 @@ Build AI-powered iOS and macOS apps with ChatGPT sign-in. These demos show the n
 
 This folder contains checked-in iOS and macOS example apps for exercising the `CodexKit` embedded agent runtime. Both apps show the resolved ChatGPT account type (plan), name, email, and account ID after sign-in, restoration, or refresh.
 
+For native Swift requests, see [per-request limits and stream diagnostics](../docs/messaging.md#per-request-limits). The demo's local cloud tests use a separate transport.
+
 ## Local cloud API test
 
 The Debug demos include **Structured → Local Cloud**, which sends a CodexKit-prepared structured request through the local TypeScript API and decodes the result back in Swift. The macOS connection screen also offers this test without signing in. Start the fixture API from the repository root:

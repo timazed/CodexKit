@@ -97,6 +97,37 @@ final class ResponseRecoveryInvestigationTests: XCTestCase {
         }
     }
 
+    func testCountsUnknownAndDuplicateEventsBeforeFilteringWithoutRecordingText() async throws {
+        let unknown = #"data: {"type":"response.future_event","data":"private body"}"# + "\n\n"
+        let body = created + delta + delta + unknown + unknown + "data: partial"
+        RecoveryProbeURLProtocol.configure([.init(body: body)])
+        let stream = try await begin(backend())
+        do {
+            for try await _ in stream.events {}
+            XCTFail("Expected a failed stream")
+        } catch let error as AgentRuntimeError {
+            let report = try XCTUnwrap(error.interruption?.stream)
+            XCTAssertEqual(report.receivedBytes, body.utf8.count)
+            XCTAssertEqual(report.eventCounts, ["response.created": 1, "response.output_text.delta": 2, "response.future_event": 2])
+            XCTAssertLessThanOrEqual(try XCTUnwrap(report.lastTextDeltaElapsedSeconds), report.elapsedSeconds)
+            let data = try JSONEncoder().encode(report)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private body"))
+            XCTAssertEqual(try JSONDecoder().decode(AgentResponseStreamDiagnostics.self, from: data), report)
+        }
+    }
+
+    func testBoundedUnknownEventNamesDoNotDisplaceKnownTypes() throws {
+        let metrics = ResponsesStreamMetrics()
+        for name in (0..<40).map({ "future.\($0)" }) + ["invalid\nfield", "response.output_text.delta"] {
+            let data = try JSONEncoder().encode(["type": name, "delta": "private"])
+            metrics.record(try JSONDecoder().decode(CodexResponsesEventPayload.self, from: data))
+        }
+        let report = metrics.snapshot()
+        XCTAssertEqual(report.eventCounts.count, 34)
+        XCTAssertEqual(report.eventCounts["<other>"], 9)
+        XCTAssertEqual(report.eventCounts["response.output_text.delta"], 1)
+    }
+
     func testLostTerminalEventDoesNotReturnEvenValidStructuredItem() async throws {
         RecoveryProbeURLProtocol.configure([.init(body: created + message)])
         let runtime = try runtime()

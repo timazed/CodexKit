@@ -18,6 +18,7 @@ public struct Request: Codable, Hashable, Sendable {
     /// Host-owned correlation identifier. CodexKit stores it with durable
     /// memory-application attribution but never sends it to the model.
     public var clientRequestID: String?
+    public var limits: AgentRequestLimits?
     public var executionMode: RequestExecutionMode
     public var personaOverride: AgentPersonaStack?
     public var skillSelection: AgentSkillSelection
@@ -216,7 +217,7 @@ public struct Request: Codable, Hashable, Sendable {
         case text
         case images, inputLayout
         case clientRequestID
-        case executionMode
+        case executionMode, limits
         case context
         case options
         case personaOverride
@@ -233,6 +234,7 @@ public struct Request: Codable, Hashable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .inputLayout, in: container, debugDescription: "Invalid input order")
         }
         clientRequestID = try container.decodeIfPresent(String.self, forKey: .clientRequestID)
+        limits = try container.decodeIfPresent(AgentRequestLimits.self, forKey: .limits)
         executionMode = try container.decodeIfPresent(RequestExecutionMode.self, forKey: .executionMode) ?? .threaded
         context = try container.decodeIfPresent(CompiledRequestContext.self, forKey: .context)
         options = try container.decodeIfPresent(CompiledRequestOptions.self, forKey: .options)

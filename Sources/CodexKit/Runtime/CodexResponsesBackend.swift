@@ -243,6 +243,7 @@ public actor CodexResponsesBackend: AgentBackend {
         tools: [ToolDefinition],
         session: ChatGPTSession
     ) async throws -> AgentTurnStream {
+        try message.limits?.validate()
         var message = message
         message.webSearch = try configuration.webSearchCapabilities.resolve(message.webSearch)
         var thread = thread

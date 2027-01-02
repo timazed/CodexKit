@@ -58,7 +58,7 @@ let backend = CodexResponsesBackend(configuration: .init(
 ))
 ```
 
-Each model request following tool results or accepted steering consumes another pass. Transient retries share that pass, while response bytes from retries and later passes consume the same turn-wide byte budget. Byte accounting includes SSE framing and ignored events from successful HTTP streams. Error response bodies retain their separate per-response bound. Bytes are checked at line boundaries; an incomplete line is independently bounded by `AgentStoreLimits.maximumResponseEventByteCount`.
+Each model request following tool results or accepted steering consumes another pass. Transient retries share that pass, while response bytes from retries and later passes consume the same turn-wide byte budget. Byte accounting includes SSE framing and ignored events from successful HTTP streams. Error response bodies retain their separate per-response bound. A [request override](messaging.md#per-request-limits) applies to the whole turn. The first byte over the budget stops the stream even inside an unfinished line, and an incomplete line is independently bounded by `AgentStoreLimits.maximumResponseEventByteCount`.
 
 `nil` removes either configurable backend budget; negative counts clamp to zero, which rejects work immediately. A new turn gets a fresh budget. These settings also apply when using `CodexResponsesBackend` directly. Duration and tool-call budgets belong to `AgentRuntime` and require using the runtime.
 

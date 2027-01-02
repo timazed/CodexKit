@@ -9,6 +9,8 @@ final class CodexResponseBudget: @unchecked Sendable {
 
     init(maximumBytes: Int?) { remaining = maximumBytes.map { max(0, $0) } }
 
+    var availableBytes: Int { lock.withLock { remaining ?? Int.max } }
+
     func consumeItem() throws {
         try lock.withLock {
             guard remainingItems > 0 else { throw AgentRuntimeError.executionLimitExceeded(.responseItems) }

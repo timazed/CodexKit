@@ -47,6 +47,34 @@ Pass `nil` for either limit to remove it, or `turnLimits: .unlimited` to remove 
 
 Budget exhaustion emits `turnFailed`, throws an `AgentRuntimeError`, clears pending waits, and marks persistent turns failed. Inspect `error.executionLimit` for `.toolCalls`, `.duration`, `.modelPasses`, `.responseBytes`, or `.responseItems`. Ordinary user cancellation still records interruption. Increasing the duration is appropriate for workflows that intentionally wait longer for human approval.
 
+### Per-request limits
+
+Use a shorter deadline for a small response without changing the runtime shared by other requests.
+
+```swift
+let request = Request(
+    text: "Summarize the latest report.",
+    limits: .init(
+        maximumDuration: .limited(120),
+        maximumResponseBytes: .limited(8 * 1024 * 1024)
+    )
+)
+```
+
+Each field defaults to `.inherit`. Ordinary turns inherit the runtime duration and the Responses backend byte budget independently. Use `.unlimited` to remove one of those limits for this request. For example, a turn waiting indefinitely for approval can use `.init(maximumDuration: .unlimited)` while keeping its byte budget. Provide a cancellation path for such turns. A finite duration must be positive and at most one year. Byte counts must be nonnegative. Invalid values fail before the turn starts.
+
+The runtime enforces duration. The built-in Responses backend enforces the byte budget across retries and model passes. Custom backends implement their own byte accounting. Limits stay local and do not change the model input. [Structured recovery](structured-request-recovery.md) has a separate execution lifetime.
+
+### Stream diagnostics
+
+Inspect `error.interruption?.stream` on an `AgentRuntimeError`. When a deadline interrupts an active Responses stream, the error still reports `executionLimit == .duration`. Caller cancellation still throws `CancellationError`. Enable the backend's `.network` logs at `.info` to receive a summary for each attempt, including success and cancellation.
+
+- `elapsedSeconds` measures time since the HTTP attempt started. `lastTextDeltaElapsedSeconds` uses the same clock and is absent until a text delta arrives.
+- `receivedBytes` measures HTTP body bytes read by the SDK including SSE framing. It excludes headers and may differ from network traffic counters. An in-flight snapshot can omit the current unflushed chunk of up to 4 KiB.
+- `eventCounts` counts decoded events before sequence filtering. It includes up to 32 unfamiliar type names of 1–96 ASCII letters, digits, dots, underscores or hyphens. Other names share the `<other>` bucket. Counts exclude comments and malformed data. A sequence cursor does not measure the number of deltas.
+
+The summary contains no response text. More detailed debug and verbose payload logging remains separate.
+
 ### Typed request context
 
 If you need to send host-app context or fulfillment policy separately from human prompt text, use `Request` with `context` and `options`. CodexKit keeps both in developer-message space so the model can see them without pretending they are user-authored text.
