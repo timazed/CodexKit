@@ -48,7 +48,7 @@ struct ResponsesAttemptObservation {
         case let .responseCreated(id): responseID = id ?? responseID
         case let .failed(_, id): responseID = id ?? responseID
         case let .completed(_, id): responseID = id ?? responseID; providerCompleted = true
-        case .assistantTextDelta, .structuredOutputPartial, .structuredOutputCommitted:
+        case .assistantTextDelta, .identifiedTextDelta, .structuredOutputPartial, .structuredOutputCommitted:
             hasOutput = true
         case let .progress(progress):
             hasOutput = true

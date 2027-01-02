@@ -56,7 +56,7 @@ Current mechanics:
 - Client-managed provider context is committed after a successful turn. Server-managed completed IDs are used for later conversation input, not an unfinished-response checkpoint. Ephemeral turns skip transcript/history/provider-context persistence; they cannot recover their unfinished response after relaunch.
 - `Request.clientRequestID` is host correlation, not provider idempotency. Wire `x-client-request-id`, `session_id`, and `prompt_cache_key` use the thread ID. There is no unique durable request/pass recovery record today.
 - One-shot structured `send` validates the schema and decodes the value, but returns only after valid turn completion. A full JSON `output_item.done` followed by disconnection still throws. If `response.completed` reaches the runner, it completes without waiting for socket EOF.
-- The default turn limit is 300 seconds, separately from `streamIdleTimeout` (default 60 seconds). Use `maximumDuration: nil` for this integration. Removing the generation deadline does not prevent transport failure, OS suspension, or background-task expiration.
+- Keep a generous finite `maximumDuration` for this integration. Start with the 300-second default and increase it if legitimate turns need longer. The 60-second default `streamIdleTimeout` only limits silence. It cannot stop a response that keeps streaming without sending `response.completed`. Setting `maximumDuration` to `nil` removes the turn deadline.
 
 The old `testBackendRetriesNetworkLossAfterPartialStreamBeforeCommit` still passes: its URLProtocol synchronously submits bytes and an error, and its assertion observes only the retry's deltas. It does not demonstrate that a consumed partial delta is replayable. The new gated test waits until the consumer receives `Hel` before injecting `networkConnectionLost` or `timedOut`; both fail after one POST with `Hel` emitted exactly once.
 
@@ -126,7 +126,7 @@ let runtime = try AgentRuntime(configuration: .init(
     backend: backend,
     approvalPresenter: approvalPresenter,
     stateStore: stateStore,
-    turnLimits: .init(maximumToolCalls: 0, maximumDuration: nil)
+    turnLimits: .init(maximumToolCalls: 0, maximumDuration: 300)
 ))
 let request = Request(text: prompt, executionMode: .ephemeral)
     .correlated(with: operationID)

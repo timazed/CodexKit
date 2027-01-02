@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `AgentResponseInterruption.hasOutput` now reports text deltas with an item ID even when no progress event preceded them.
+
 ## [2.7.0] - 2026-12-29
 
 ### Added

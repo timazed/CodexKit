@@ -41,6 +41,8 @@ let runtime = try AgentRuntime(configuration: .init(
 
 These limits apply to plain, structured, and ephemeral turns. A tool batch must fit the remaining budget before any executor in that batch starts; requested calls count even when denied or satisfied from stored results. The duration runs from producer launch until a valid completion is accepted, including session resolution, approvals, tools, and waiting for event consumers. Final persistence and cleanup complete afterward. Cancellation is cooperative: custom backends, tools, and activity providers must honor it for prompt shutdown.
 
+Keep a generous finite `maximumDuration` (300 seconds by default). The backend's `streamIdleTimeout` (60 seconds by default) only bounds gaps in incoming data. A response can keep streaming without ever sending `response.completed`, so the idle timeout alone cannot bound the turn.
+
 Pass `nil` for either limit to remove it, or `turnLimits: .unlimited` to remove both runtime budgets. Invalid tool counts or non-finite/nonpositive durations fail runtime construction; finite durations may be at most one year. The [backend's model-pass and response limits](backend-configuration.md#response-and-model-pass-limits) remain independently configured.
 
 Budget exhaustion emits `turnFailed`, throws an `AgentRuntimeError`, clears pending waits, and marks persistent turns failed. Inspect `error.executionLimit` for `.toolCalls`, `.duration`, `.modelPasses`, `.responseBytes`, or `.responseItems`. Ordinary user cancellation still records interruption. Increasing the duration is appropriate for workflows that intentionally wait longer for human approval.
