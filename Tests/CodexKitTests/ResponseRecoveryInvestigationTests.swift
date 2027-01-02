@@ -54,6 +54,7 @@ final class ResponseRecoveryInvestigationTests: XCTestCase {
         } catch let error as AgentRuntimeError {
             XCTAssertEqual(error.code, "responses_stream_disconnected")
             XCTAssertEqual(error.retry?.maximumAttempts, 1)
+            XCTAssertEqual(error.interruption?.hasOutput, false)
             XCTAssertEqual(error.retry?.safety, .beforeOutput)
             let encoded = try JSONEncoder().encode(error)
             XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains("resp_original"))
@@ -63,6 +64,15 @@ final class ResponseRecoveryInvestigationTests: XCTestCase {
     }
 
     func testAcknowledgedDeltaThenNetworkLossOrTimeoutNeverReplays() async throws {
+        try await assertInterruptedOutput(delta)
+    }
+
+    func testIdentifiedDeltaWithoutPriorProgressReportsOutputAndNeverReplays() async throws {
+        let identified = #"data: {"type":"response.output_text.delta","item_id":"msg_1","delta":"Hel"}"# + "\n\n"
+        try await assertInterruptedOutput(identified)
+    }
+
+    private func assertInterruptedOutput(_ delta: String) async throws {
         for code in [URLError.Code.networkConnectionLost, .timedOut] {
             RecoveryProbeURLProtocol.configure([.init(body: created + delta, holdOpen: true)])
             let stream = try await begin(backend(attempts: 3))
@@ -79,11 +89,43 @@ final class ResponseRecoveryInvestigationTests: XCTestCase {
                 let failure = try XCTUnwrap(error as? AgentRuntimeError)
                 XCTAssertEqual(failure.interruption?.transportErrorDomain, NSURLErrorDomain)
                 XCTAssertEqual(failure.interruption?.transportErrorCode, code.rawValue)
+                XCTAssertEqual(failure.interruption?.hasOutput, true)
                 XCTAssertEqual(failure.retry?.safety, .outputAlreadyEmitted)
             }
             XCTAssertEqual(text, "Hel")
             XCTAssertEqual(RecoveryProbeURLProtocol.requests.count, 1)
         }
+    }
+
+    func testCountsUnknownAndDuplicateEventsBeforeFilteringWithoutRecordingText() async throws {
+        let unknown = #"data: {"type":"response.future_event","data":"private body"}"# + "\n\n"
+        let body = created + delta + delta + unknown + unknown + "data: partial"
+        RecoveryProbeURLProtocol.configure([.init(body: body)])
+        let stream = try await begin(backend())
+        do {
+            for try await _ in stream.events {}
+            XCTFail("Expected a failed stream")
+        } catch let error as AgentRuntimeError {
+            let report = try XCTUnwrap(error.interruption?.stream)
+            XCTAssertEqual(report.receivedBytes, body.utf8.count)
+            XCTAssertEqual(report.eventCounts, ["response.created": 1, "response.output_text.delta": 2, "response.future_event": 2])
+            XCTAssertLessThanOrEqual(try XCTUnwrap(report.lastTextDeltaElapsedSeconds), report.elapsedSeconds)
+            let data = try JSONEncoder().encode(report)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private body"))
+            XCTAssertEqual(try JSONDecoder().decode(AgentResponseStreamDiagnostics.self, from: data), report)
+        }
+    }
+
+    func testBoundedUnknownEventNamesDoNotDisplaceKnownTypes() throws {
+        let metrics = ResponsesStreamMetrics()
+        for name in (0..<40).map({ "future.\($0)" }) + ["invalid\nfield", "response.output_text.delta"] {
+            let data = try JSONEncoder().encode(["type": name, "delta": "private"])
+            metrics.record(try JSONDecoder().decode(CodexResponsesEventPayload.self, from: data))
+        }
+        let report = metrics.snapshot()
+        XCTAssertEqual(report.eventCounts.count, 34)
+        XCTAssertEqual(report.eventCounts["<other>"], 9)
+        XCTAssertEqual(report.eventCounts["response.output_text.delta"], 1)
     }
 
     func testLostTerminalEventDoesNotReturnEvenValidStructuredItem() async throws {

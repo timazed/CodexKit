@@ -59,7 +59,18 @@ public extension AgentRuntimeError {
 }
 
 final class AgentTurnBudget: @unchecked Sendable {
+    @TaskLocal static var current: AgentTurnBudget?
     private let lock = NSLock()
+    private var activeStream: ResponsesStreamMetrics?
+
+    func beginStream(_ metrics: ResponsesStreamMetrics) {
+        lock.withLock { activeStream = metrics }
+    }
+
+    func endStream(_ metrics: ResponsesStreamMetrics) {
+        lock.withLock { if activeStream === metrics { activeStream = nil } }
+    }
+
     private let limits: AgentTurnLimits
     let executionID: UUID?
     private var calls = 0
@@ -90,7 +101,9 @@ final class AgentTurnBudget: @unchecked Sendable {
     func expire() -> Bool {
         lock.withLock {
             guard !finished, failure == nil else { return false }
-            failure = .executionLimitExceeded(.duration)
+            let limit = AgentRuntimeError.executionLimitExceeded(.duration)
+            failure = AgentRuntimeError(code: limit.code, message: limit.message,
+                interruption: activeStream?.deadlineInterruption())
             return true
         }
     }

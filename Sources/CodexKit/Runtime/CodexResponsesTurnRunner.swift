@@ -62,7 +62,8 @@ struct CodexResponsesTurnRunner {
             decoder: decoder,
             logger: logger,
             maximumBufferedEvents: configuration.maximumBufferedEvents,
-            responseBudget: CodexResponseBudget(maximumBytes: configuration.maximumResponseBytes),
+            responseBudget: CodexResponseBudget(maximumBytes:
+                (request.limits?.maximumResponseBytes ?? .inherit).resolve(configuration.maximumResponseBytes)),
             catalogObserver: catalogObserver,
             rateLimitObserver: rateLimitObserver
         )
@@ -400,8 +401,18 @@ struct CodexResponsesTurnRunner {
             request.setValue(current.account.id, forHTTPHeaderField: "ChatGPT-Account-ID")
             retryState.accessTokenUsed = current.accessToken
         }
+        let metrics = ResponsesStreamMetrics(clientRequestID: self.request.clientRequestID,
+            requestID: request.value(forHTTPHeaderField: "x-client-request-id"))
+        metrics.update(observation)
+        let budget = AgentTurnBudget.current
+        budget?.beginStream(metrics)
+        defer { budget?.endStream(metrics) }
+        var client = streamClient
+        client.metrics = metrics
+        var outcome = "completed"
+        defer { metrics.log(to: logger, turnID: turnID, outcome: outcome) }
         do {
-            let stream = try await streamClient.streamEvents(request: request)
+            let stream = try await client.streamEvents(request: request)
             await streamReady()
             var summaries = CodexReasoningSummaries(configuration: configuration,
                 frozenBody: AgentStructuredRecoveryContext.current?.frozenBody)
@@ -411,6 +422,7 @@ struct CodexResponsesTurnRunner {
                 }
                 summaries.route(&event)
                 observation.observe(event)
+                metrics.update(observation)
                 switch event.kind {
                 case let .completed(usage, _):
                     recordedUsage = true
@@ -440,13 +452,15 @@ struct CodexResponsesTurnRunner {
                 message: "The Responses stream closed before response.completed."
             )
         } catch {
+            outcome = error is CancellationError || Task.isCancelled ? "cancelled" : "failed"
             if !recordedUsage {
                 await recordUsage(.unavailable(), outcome: .unknown, responseID: observation.responseID,
                     attemptID: usageAttemptID, state: &state)
             }
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
             let failure = observation.failure(error, clientRequestID: self.request.clientRequestID,
-                requestID: request.value(forHTTPHeaderField: "x-client-request-id"))
+                requestID: request.value(forHTTPHeaderField: "x-client-request-id"), stream: metrics.snapshot())
+            outcome = failure.interruption?.outcome.rawValue ?? outcome
             try await AgentStructuredRecoveryContext.current?.failed(failure)
             throw failure
         }

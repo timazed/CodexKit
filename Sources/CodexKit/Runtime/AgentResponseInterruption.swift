@@ -6,6 +6,7 @@ public struct AgentResponseInterruption: Codable, Hashable, Sendable {
         case disconnected, providerFailed, providerIncomplete, requestRejected, cancelled, other
     }
 
+    public let stream: AgentResponseStreamDiagnostics?
     public let outcome: Outcome
     public let clientRequestID: String?
     public let requestID: String?
@@ -22,6 +23,18 @@ public struct AgentResponseInterruption: Codable, Hashable, Sendable {
         responseID: String? = nil, lastSequenceNumber: Int? = nil, hasOutput: Bool = false,
         hasToolActivity: Bool = false, providerCompleted: Bool = false,
         transportErrorDomain: String? = nil, transportErrorCode: Int? = nil) {
+        self.init(outcome: outcome, clientRequestID: clientRequestID, requestID: requestID,
+            responseID: responseID, lastSequenceNumber: lastSequenceNumber, hasOutput: hasOutput,
+            hasToolActivity: hasToolActivity, providerCompleted: providerCompleted,
+            transportErrorDomain: transportErrorDomain, transportErrorCode: transportErrorCode, stream: nil)
+    }
+
+    public init(outcome: Outcome, clientRequestID: String? = nil, requestID: String? = nil,
+        responseID: String? = nil, lastSequenceNumber: Int? = nil, hasOutput: Bool = false,
+        hasToolActivity: Bool = false, providerCompleted: Bool = false,
+        transportErrorDomain: String? = nil, transportErrorCode: Int? = nil,
+        stream: AgentResponseStreamDiagnostics?) {
+        self.stream = stream
         self.outcome = outcome
         self.clientRequestID = clientRequestID
         self.requestID = requestID
@@ -48,7 +61,7 @@ struct ResponsesAttemptObservation {
         case let .responseCreated(id): responseID = id ?? responseID
         case let .failed(_, id): responseID = id ?? responseID
         case let .completed(_, id): responseID = id ?? responseID; providerCompleted = true
-        case .assistantTextDelta, .structuredOutputPartial, .structuredOutputCommitted:
+        case .assistantTextDelta, .identifiedTextDelta, .structuredOutputPartial, .structuredOutputCommitted:
             hasOutput = true
         case let .progress(progress):
             hasOutput = true
@@ -62,7 +75,8 @@ struct ResponsesAttemptObservation {
         }
     }
 
-    func failure(_ error: Error, clientRequestID: String?, requestID: String?) -> AgentRuntimeError {
+    func failure(_ error: Error, clientRequestID: String?, requestID: String?,
+                 stream: AgentResponseStreamDiagnostics? = nil) -> AgentRuntimeError {
         let original = error as? AgentRuntimeError
         let transport = Self.transportError(error)
         let outcome: AgentResponseInterruption.Outcome
@@ -81,7 +95,8 @@ struct ResponsesAttemptObservation {
             interruption: .init(outcome: outcome, clientRequestID: clientRequestID, requestID: requestID,
                 responseID: responseID, lastSequenceNumber: lastSequenceNumber, hasOutput: hasOutput,
                 hasToolActivity: hasToolActivity, providerCompleted: providerCompleted,
-                transportErrorDomain: transport?.domain, transportErrorCode: transport?.code),
+                transportErrorDomain: transport?.domain, transportErrorCode: transport?.code,
+                stream: outcome == .requestRejected ? nil : stream),
             imageGeneration: original?.imageGeneration, safetyRecourse: original?.safetyRecourse)
     }
 

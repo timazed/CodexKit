@@ -4,6 +4,10 @@
 
 Use these notes when upgrading from 1.x or earlier 2.0 alpha snapshots. Release history remains in the changelog.
 
+## Stable 2.8.0
+
+Select Swift package version `2.8.0`. [Per-request limits](messaging.md#per-request-limits) are optional. Existing stored requests and interruption records decode without migration. Older errors and failures outside an active Responses attempt may have no `interruption.stream`. Text deltas with item IDs now set `hasOutput` even before a progress event.
+
 ## Stable 2.7.0
 
 Select Swift package version `2.7.0`. Reasoning summaries remain disabled by default. Existing callers that set `enableReasoningSummaries: true` retain legacy incremental delivery. Handle `.reasoningSummarySectionBreak(itemID:summaryIndex:)` in exhaustive `AgentProgress` switches. The first section can have index zero. See [reasoning summary sections](upstream-runtime-features.md#reasoning-summary-sections).

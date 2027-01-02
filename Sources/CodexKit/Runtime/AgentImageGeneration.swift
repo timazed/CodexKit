@@ -230,9 +230,10 @@ public actor AgentImageGenerationClient {
             options: options
         )
         // A single transport attempt: the host owns cancellation and its retry budget.
+        let metrics = ResponsesStreamMetrics()
         let streamClient = CodexResponsesEventStreamClient(
             urlSession: urlSession, decoder: decoder, logger: AgentLogger(), maximumBufferedEvents: 1,
-            responseBudget: CodexResponseBudget(maximumBytes: AgentImageGenerationResponse.maximumStreamBytes),
+            metrics: metrics, responseBudget: CodexResponseBudget(maximumBytes: AgentImageGenerationResponse.maximumStreamBytes),
             httpErrorPrefix: "image_generation", errorEventPolicy: .allImageErrors
         )
         var observation = ResponsesAttemptObservation()
@@ -267,7 +268,7 @@ public actor AgentImageGenerationClient {
                     message: "The image generation endpoint returned an invalid stream event.") : error
             let failure = observation.failure(underlying,
                 clientRequestID: request.value(forHTTPHeaderField: "x-client-request-id"),
-                requestID: (error as? AgentRuntimeError)?.http?.requestID ?? http?.requestID)
+                requestID: (error as? AgentRuntimeError)?.http?.requestID ?? http?.requestID, stream: metrics.snapshot())
             throw AgentImageGenerationResponse.failure(failure, http: http)
         }
     }

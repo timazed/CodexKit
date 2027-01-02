@@ -6,6 +6,22 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [2.8.0] - 2027-01-02
+
+### Added
+
+- Configure duration and streamed response bytes independently on each Swift `Request`. Each limit can inherit its default, set a finite value, or explicitly opt out.
+- Inspect `AgentResponseInterruption.stream` for elapsed time, received body bytes, event counts and the last text delta offset. Network info logs include a content-free summary per Responses turn attempt.
+
+### Upgrading
+
+- Select Swift package version `2.8.0`. Existing requests preserve their defaults. No storage migration is required.
+- Keep a finite turn deadline for continuously active streams. The idle timeout only detects gaps in incoming data. See [messaging](https://github.com/timazed/CodexKit/blob/v2.8.0/docs/messaging.md#per-request-limits).
+
+### Fixed
+
+- `AgentResponseInterruption.hasOutput` now reports text deltas with an item ID even when no progress event preceded them.
+
 ## [2.7.0] - 2026-12-29
 
 ### Added
@@ -890,7 +906,8 @@ This prerelease adds account names, host-managed sessions, and execution handles
 - Refactored demo app into smaller Swift files for clearer ownership and readability.
 - Updated README docs with production setup guidance and end-to-end examples.
 
-[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/timazed/CodexKit/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/timazed/CodexKit/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/timazed/CodexKit/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/timazed/CodexKit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/timazed/CodexKit/compare/v2.4.0...v2.5.0
